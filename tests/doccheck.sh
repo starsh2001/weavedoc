@@ -182,14 +182,14 @@ stale_cmd=$(grep -rnE '\.weavedoc/bin/weavedoc[[:space:]]' \
 # checks 5-7: a TEXT check. It proves the sentence a follower would read is present, never that the
 # run obeyed it — skills are not executable, so presence is the whole mechanical purchase there is.
 # VACUITY GUARD on the skill enumeration: an empty glob would run this loop zero times and print
-# agreement over nine unchecked files.
+# agreement over every skill unchecked.
 grep -q '^## The step report' "$REPO/.weavedoc/FORMATS.md" \
-  || say "FORMATS.md has no '## The step report' section — the nine skills point at a contract that is not there"
+  || say "FORMATS.md has no '## The step report' section — every skill points at a contract that is not there"
 grep -qE '^## Layout( |$)' "$REPO/.weavedoc/FORMATS.md" \
-  || say "FORMATS.md has no '## Layout' section — the nine step-report pointers lay each slot out by a rule that is not there"
+  || say "FORMATS.md has no '## Layout' section — every skill's step-report pointer lays each slot out by a rule that is not there"
 skills=$(ls -d "$REPO"/.claude/skills/weavedoc-*/ 2>/dev/null)
 ns=$(printf '%s\n' "$skills" | grep -c . || true)
-[ "${ns:-0}" -ge 9 ] || say "skill enumeration found only ${ns:-0} skill(s) — the glob is broken, not the docs"
+[ "${ns:-0}" -ge 10 ] || say "skill enumeration found only ${ns:-0} skill(s) — the glob is broken, not the docs"
 for s in $skills; do
   grep -qF 'The step report' "$s/SKILL.md" \
     || say "$(basename "$s") does not point at the step report contract — its run would open and close in a shape of its own, which is the drift FORMATS' skeleton exists to end"
@@ -202,7 +202,7 @@ done
 # in a forked instruction copy. This recursive compare includes shared reviewer references.
 cskills=$(ls -d "$REPO"/.agents/skills/weavedoc-*/ 2>/dev/null)
 ncs=$(printf '%s\n' "$cskills" | grep -c . || true)
-[ "${ncs:-0}" = "9" ] || say "Codex skill enumeration found ${ncs:-0} skill(s), not 9 — the release surface is incomplete"
+[ "${ncs:-0}" = "10" ] || say "Codex skill enumeration found ${ncs:-0} skill(s), not 10 — the release surface is incomplete"
 for s in $skills; do
   name=$(basename "$s")
   [ -d "$REPO/.agents/skills/$name" ] || { say "Codex is missing $name"; continue; }
@@ -221,27 +221,27 @@ top=$(grep -m1 '^## ' "$REPO/CHANGELOG.md" | sed 's/^## *//')
 printf '%s\n' "$rv" | grep -qE '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
   || say "VERSION ('$rv') is not MAJOR.MINOR.PATCH — the date-stamp era is over"
 
-# 11. The skill-handoff rule is ONE block with NINE copies, byte-identical — like "One writer per
+# 11. The skill-handoff rule is ONE block with a byte-identical copy in every skill — like "One writer per
 # mine" before it. A DRIFTED copy is worse than a missing one: the reader of the drifted file learns
 # a different rule and can cite the file to prove it. Shape borrowed from check 10 (its $skills
-# enumeration and >=9 vacuity guard already ran above), plus a byte-compare: the block is extracted
+# enumeration and >=10 vacuity guard already ran above), plus a byte-compare: the block is extracted
 # from its opening line through the contiguous '>' lines and every copy compared to the first.
 # TEXT, never obedience — the same honesty checks 5-7 state about themselves.
 # VACUITY GUARD: if no file carried the block, g4ref stays empty and the last line fails; an empty
-# extraction must not read as nine agreeing copies.
+# extraction must not read as agreeing copies.
 g4ref=""; g4refname=""
 for s in $skills; do
   g4blk=$(awk '/^> \*\*The work.s owner is the skill/{f=1} f{ if ($0 ~ /^>/) print; else exit }' "$s/SKILL.md")
   if [ -z "$g4blk" ]; then
-    say "$(basename "$s") is missing the skill-handoff block — the rule has nine owners and this one dropped it"
+    say "$(basename "$s") is missing the skill-handoff block — the rule has an owner in every skill and this one dropped it"
     continue
   fi
   if [ -z "$g4ref" ]; then g4ref="$g4blk"; g4refname=$(basename "$s")
   elif [ "$g4blk" != "$g4ref" ]; then
-    say "$(basename "$s")'s skill-handoff block differs from $g4refname's — nine byte-identical copies is the contract, and this copy has drifted"
+    say "$(basename "$s")'s skill-handoff block differs from $g4refname's — a byte-identical copy in every skill is the contract, and this copy has drifted"
   fi
 done
-[ -n "$g4ref" ] || say "no skill carries the skill-handoff block at all — nine missing copies must not read as nine agreeing ones"
+[ -n "$g4ref" ] || say "no skill carries the skill-handoff block at all — a copy missing from every skill must not read as copies that agree"
 
 # 12. The ratified-summary principle is ONE rule with THREE owners — gather writes the
 # `[기계 제안값]` mark into the ratified original, map reads it back as `adopted`, FORMATS defines it
@@ -314,7 +314,7 @@ done
 grep -qF 'repair-proof phase' "$REPO/.weavedoc/FORMATS.md" \
   || say "FORMATS no longer says repeat is counted in the repair-proof phase — the field contract would describe the retired alternating loop"
 
-# 14. The authority axis has TEN owners — nine skills sharing one byte-identical opening (the shape
+# 14. The authority axis has an owner in every skill — all sharing one byte-identical opening (the shape
 # check 11 uses for the skill-handoff block, for the same reason: a drifted copy teaches a different
 # rule AND can be cited to prove it), plus the shared engine reviewers.md, whose level hook carries
 # its own wording and was the axis's unwatched tenth consumer until a cold review renamed the key in
@@ -322,15 +322,15 @@ grep -qF 'repair-proof phase' "$REPO/.weavedoc/FORMATS.md" \
 # which file, which three words, absence = standard, the document override's scope) and the FALLBACK
 # (an unnamed decision goes to the user); each skill's own ROW is per-skill by design and is not
 # compared. Mutual byte-compare proves agreement only, so the contract elements are ALSO pinned —
-# on the shared opening once (the mirror carries the pin to all nine) and on the engine's hook
+# on the shared opening once (the mirror carries the pin to every skill) and on the engine's hook
 # directly. TEXT, never obedience — the honesty checks 5-7 state about themselves.
-# VACUITY GUARD: $skills and its >=9 floor already ran in check 10; g14ref empty fails its own line,
-# so an extraction that found nothing cannot read as nine agreeing copies.
+# VACUITY GUARD: $skills and its >=10 floor already ran in check 10; g14ref empty fails its own line,
+# so an extraction that found nothing cannot read as agreeing copies.
 g14ref=""; g14refname=""
 for s in $skills; do
   g14blk=$(awk '/^## Authority — who decides, at this mine.s level$/{f=1;next} f{ if ($0 ~ /^\*\*This skill.s row/) exit; if ($0 != "") print }' "$s/SKILL.md")
   if [ -z "$g14blk" ]; then
-    say "$(basename "$s") has no '## Authority' section (or no shared opening before its row) — the axis has nine owners and this one would run at whatever level its reader assumes"
+    say "$(basename "$s") has no '## Authority' section (or no shared opening before its row) — the axis has an owner in every skill and this one would run at whatever level its reader assumes"
     continue
   fi
   # THE ANCHOR, not only the mirror. Mutual byte-compare proves the nine agree WITH EACH OTHER and
@@ -343,15 +343,15 @@ for s in $skills; do
   # review measured a nine-way `delegated`→`autonomous` sed passing green. That loop anchors the
   # SCHEMA to this file's own list; only this pin ties the skills' text to either.
   printf '%s\n' "$g14blk" | grep -qF 'Read `authority` from `.weavedoc/config.yaml`: `strict` | `standard` | `delegated`' \
-    || say "$(basename "$s")'s Authority opening does not read the schema's key and its three level words — nine copies agreeing on vocabulary validate rejects is nine copies of one defect, and every skill would teach a level that has no row anywhere"
+    || say "$(basename "$s")'s Authority opening does not read the schema's key and its three level words — copies agreeing on vocabulary validate rejects are one defect in every skill, and every skill would teach a level that has no row anywhere"
   if [ -z "$g14ref" ]; then g14ref="$g14blk"; g14refname=$(basename "$s")
   elif [ "$g14blk" != "$g14ref" ]; then
-    say "$(basename "$s")'s Authority opening differs from $g14refname's — nine byte-identical copies is the contract (which key, absence = standard, the override's scope, the fallback), and this copy has drifted"
+    say "$(basename "$s")'s Authority opening differs from $g14refname's — a byte-identical copy in every skill is the contract (which key, absence = standard, the override's scope, the fallback), and this copy has drifted"
   fi
 done
-[ -n "$g14ref" ] || say "no skill carries the Authority opening at all — nine missing copies must not read as nine agreeing ones"
+[ -n "$g14ref" ] || say "no skill carries the Authority opening at all — a copy missing from every skill must not read as copies that agree"
 # The contract elements beyond the pinned READ sentence, pinned on the shared opening once — the
-# byte-compare above carries them to all nine. Measured need (cold review, 0.6.18): a nine-way
+# byte-compare above carries them to every skill. Measured need (cold review, 0.6.18): a nine-way
 # `absent means standard`→`strict` sed kept the mirror intact and every pin green, flipping the
 # effective level of every keyless mine — which is all of them — under an all-green board.
 if [ -n "$g14ref" ]; then
@@ -360,12 +360,12 @@ if [ -n "$g14ref" ]; then
     "the override governs the document's own steps and leaves mine-side work at the mine's level" \
     "A decision the level's text does not name goes to the user"; do
     printf '%s\n' "$g14ref" | grep -qF "$s" \
-      || say "the shared Authority opening lost a contract element: '$s' — nine byte-identical copies of an opening missing it are nine copies of the loss"
+      || say "the shared Authority opening lost a contract element: '$s' — byte-identical copies of an opening missing it are the loss in every skill"
   done
 fi
-# The TENTH owner. reviewers.md's level hook governs the defender's finalize authority and carries
+# The owner outside the skills. reviewers.md's level hook governs the defender's finalize authority and carries
 # its own wording, so the mirror never covered it: a rename applied to it alone — or a sweep that
-# covers the nine red surfaces and forgets it — leaves the engine reading a dead key, falling back
+# covers the skills' red surfaces and forgets it — leaves the engine reading a dead key, falling back
 # to standard, and finalizing drops a strict mine forbade. Its elements are pinned directly.
 rev14="$REPO/.claude/skills/weavedoc-review/references/reviewers.md"
 for s in \
@@ -376,7 +376,7 @@ for s in \
   'full triage authority including rejection' \
   'finalize on its own at `standard` and `delegated`'; do
   grep -qF "$s" "$rev14" \
-    || say "reviewers.md — the authority axis's tenth owner — lost a hook element: '$s' — the engine that governs the defender's finalize authority would fall back to standard at every level"
+    || say "reviewers.md — the authority axis's owner outside the skills — lost a hook element: '$s' — the engine that governs the defender's finalize authority would fall back to standard at every level"
 done
 # The three level words are the axis's vocabulary and must be the schema's own, in every direction:
 # a skill offering a level `validate` rejects, or a schema value no skill has a row for, is the same
@@ -493,24 +493,24 @@ grep -qF "never re-asked" "$REPO/.weavedoc/FORMATS.md" \
 grep -qF "never re-asked" "$REPO/WORKFLOW.md" \
   || say 'WORKFLOW §5 lost the confirmation-axis correction — its judgment-set parenthetical is where `adopted` sat before 0.6.13, and a describer still carrying that shape un-teaches the ruling'
 
-# 18. The decision loop is ONE contract with twelve owners — FORMATS' section (the owner), nine
-# byte-identical Decisions callouts (the shape checks 11/14 use, for the same reason: a drifted
+# 18. The decision loop is ONE contract with its owner in FORMATS' section, a
+# byte-identical Decisions callout in every skill (the shape checks 11/14 use, for the same reason: a drifted
 # copy teaches a different ask AND can be cited to prove it), map's step-5 operating sentence, and
 # WORKFLOW §4's describer. Measured need (owner, 2026-09-23): real runs rendered the whole docket
 # as one prose block and closed with "t243부터 어떻게 할지 결정해주시면 됩니다" — every pending
 # ruling at once, keyed by machine ids, no recommendation surface, no way to stop and resume. The
 # loop's vocabulary is pinned on FORMATS once and on the callout ref copy once (the mutual
-# byte-compare carries it to all nine); the operating and describing sites are pinned directly
+# byte-compare carries it to every skill); the operating and describing sites are pinned directly
 # (the check-6/16/17 class: one describer still teaching the dump un-teaches the loop). The step
 # report's block-render rule rides here too — same bundle, same measured reading failure ("줄글로
 # 주루룩"). Since 0.7.13 the spine also carries where an ask's substance goes and how it is laid out
 # (the question carries the item · lay the ask out): it reversed 0.7.10's message-body rule, and a
 # reversal is the sentence a later edit most easily puts back. TEXT, never obedience — the honesty
 # checks 5-7 state about themselves.
-# VACUITY GUARD: $skills and its >=9 floor ran in check 10; g18ref empty fails its own line, so an
-# extraction that found nothing cannot read as nine agreeing copies.
+# VACUITY GUARD: $skills and its >=10 floor ran in check 10; g18ref empty fails its own line, so an
+# extraction that found nothing cannot read as agreeing copies.
 grep -q '^## The decision loop' "$fmts" \
-  || say "FORMATS.md has no '## The decision loop' section — nine callouts point at a contract that is not there"
+  || say "FORMATS.md has no '## The decision loop' section — every skill's callout points at a contract that is not there"
 for s in \
   "One item per ask" \
   "Substance first, the id last" \
@@ -525,15 +525,15 @@ g18ref=""; g18refname=""
 for s in $skills; do
   g18blk=$(awk '/^> \*\*Decisions:/{f=1} f{ if ($0 ~ /^>/) print; else exit }' "$s/SKILL.md")
   if [ -z "$g18blk" ]; then
-    say "$(basename "$s") is missing the Decisions callout — the decision loop has nine skill owners and this one dropped it"
+    say "$(basename "$s") is missing the Decisions callout — the decision loop has an owner in every skill and this one dropped it"
     continue
   fi
   if [ -z "$g18ref" ]; then g18ref="$g18blk"; g18refname=$(basename "$s")
   elif [ "$g18blk" != "$g18ref" ]; then
-    say "$(basename "$s")'s Decisions callout differs from $g18refname's — nine byte-identical copies is the contract, and this copy has drifted"
+    say "$(basename "$s")'s Decisions callout differs from $g18refname's — a byte-identical copy in every skill is the contract, and this copy has drifted"
   fi
 done
-[ -n "$g18ref" ] || say "no skill carries the Decisions callout at all — nine missing copies must not read as nine agreeing ones"
+[ -n "$g18ref" ] || say "no skill carries the Decisions callout at all — a copy missing from every skill must not read as copies that agree"
 if [ -n "$g18ref" ]; then
   for s in \
     "The decision loop" \
@@ -543,7 +543,7 @@ if [ -n "$g18ref" ]; then
     "question carries all of it" \
     "resume at the first unruled item"; do
     printf '%s\n' "$g18ref" | grep -qF -- "$s" \
-      || say "the shared Decisions callout lost a contract element: '$s' — nine byte-identical copies of a callout missing it are nine copies of the loss"
+      || say "the shared Decisions callout lost a contract element: '$s' — byte-identical copies of a callout missing it are the loss in every skill"
   done
 fi
 grep -qF "one entry at a time" "$map" \
@@ -576,8 +576,8 @@ for s in $skills; do
     || say "$(basename "$s")'s platform callout lost the PowerShell prefix — PowerShell expands \${…:+…} to nothing, so its sessions would silently drop WEAVEDOC_ROOT"
 done
 # 19b. The runtime follows the named root by itself; the AGENT's own file tools follow it only
-# because a sentence says so (owner's ruling, 0.7.7: "the skills carry it"). ONE callout, NINE
-# byte-identical copies — the shape of checks 11/18, for their reason: a drifted copy teaches a
+# because a sentence says so (owner's ruling, 0.7.7: "the skills carry it"). ONE callout, a
+# byte-identical copy in every skill — the shape of checks 11/18, for their reason: a drifted copy teaches a
 # different root and can be cited to prove it — plus its spine pinned on the shared copy, and the
 # same rule on the two consumer surfaces a cold reader meets first (READ.md, the planted pointer).
 # Without it a worktree session writes a material into its own copy and the runtime, reading the
@@ -591,10 +591,10 @@ for s in $skills; do
   fi
   if [ -z "$g19ref" ]; then g19ref="$g19blk"; g19refname=$(basename "$s")
   elif [ "$g19blk" != "$g19ref" ]; then
-    say "$(basename "$s")'s 'Where the mine is' callout differs from $g19refname's — nine byte-identical copies is the contract, and this copy has drifted"
+    say "$(basename "$s")'s 'Where the mine is' callout differs from $g19refname's — a byte-identical copy in every skill is the contract, and this copy has drifted"
   fi
 done
-[ -n "$g19ref" ] || say "no skill carries the 'Where the mine is' callout at all — nine missing copies must not read as nine agreeing ones"
+[ -n "$g19ref" ] || say "no skill carries the 'Where the mine is' callout at all — a copy missing from every skill must not read as copies that agree"
 if [ -n "$g19ref" ]; then
   for s in \
     'is relative to the **mine root**' \
@@ -604,13 +604,71 @@ if [ -n "$g19ref" ]; then
     'PowerShell `$env:WEAVEDOC_ROOT`' \
     'hand it resolved paths'; do
     printf '%s\n' "$g19ref" | grep -qF -- "$s" \
-      || say "the shared 'Where the mine is' callout lost a contract element: '$s' — nine byte-identical copies of a callout missing it are nine copies of the loss"
+      || say "the shared 'Where the mine is' callout lost a contract element: '$s' — byte-identical copies of a callout missing it are the loss in every skill"
   done
 fi
 grep -qF 'unless the environment sets `WEAVEDOC_ROOT`' "$REPO/.weavedoc/READ.md" \
   || say "READ.md no longer locates the mine under WEAVEDOC_ROOT — a consumer in a worktree would open the card paths pull prints in its own copy"
 grep -qF 'When `WEAVEDOC_ROOT` is set' "$blk" \
   || say "the shipped pointer block no longer locates the mine under WEAVEDOC_ROOT — a worktree session would look for READ.md where it may not exist"
+
+# 20. The output contract is ONE contract with three owners — FORMATS' section (the owner: its six
+# rules and the answer's report shape), weavedoc-ask (the operator, whose Result IS the answer
+# because the run writes nothing), and READ.md (the consumer surface every outside reader meets
+# first). The owner's identity ruling (2026-10-27) made the answer the base output and no
+# contradiction a goal rather than a guarantee; rule 6 is the sentence that answers the audit's
+# lost fact ("a new fact the user gave while answering stayed one line in a verification record").
+# The Korean term rides here too — 원천, never 광산: no shipped surface says 광산, and the one
+# glossary line is the place that says so. And the consumer pointer, the third planted block: its
+# markers must never be the mine block's, or a project that is also a mine reads it as a stale
+# CLAUDE-BLOCK. TEXT, never obedience (checks 5-7's honesty).
+grep -q '^## The output contract' "$fmts" \
+  || say "FORMATS.md has no '## The output contract' section — weavedoc-ask and READ.md point at a contract that is not there"
+for s in \
+  "**Grounding.**" \
+  "**No side-taking.**" \
+  "**A blank is a blank.**" \
+  "**Labels travel.**" \
+  "**The refinement state is disclosed.**" \
+  "**The way back.**" \
+  "the output never fixes the mine itself" \
+  "An answer's report"; do
+  grep -qF -- "$s" "$fmts" \
+    || say "FORMATS' output contract lost a rule: '$s' — every output (answers, documents, outside readers) reads its limits from these six rules"
+done
+ask="$REPO/.claude/skills/weavedoc-ask/SKILL.md"
+for s in \
+  'The output contract' \
+  'its `Result` is the answer itself' \
+  'writes nothing to the mine' \
+  'consumer-block.md'; do
+  grep -qF -- "$s" "$ask" \
+    || say "weavedoc-ask lost a contract sentence: '$s' — the operator of the base output would answer, report or write by a rule of its own"
+done
+grep -qF 'The output contract' "$REPO/.weavedoc/READ.md" \
+  || say "READ.md no longer points at the output contract — a reader outside the pipeline would answer from the mine with no rule for blanks, both sides or the way back"
+grep -qF 'The mine is 원천 in Korean' "$fmts" \
+  || say "FORMATS lost the glossary line (the mine is 원천 in Korean) — agents translate 'mine' on the fly again, which is how 광산 reached the owner's reports"
+# Every shipped surface but CHANGELOG (history keeps its words) and FORMATS' own glossary line,
+# which has to name the word it retires.
+g20=$( { grep -rnF '광산' "$REPO"/.claude/skills/weavedoc-* "$REPO"/.agents/skills/weavedoc-* \
+         "$REPO/.weavedoc/READ.md" "$REPO/.weavedoc/PARSER-MODEL.md" "$REPO/.weavedoc/templates" \
+         "$REPO/README.md" "$REPO/METHODOLOGY.md" "$REPO/WORKFLOW.md" "$REPO/UPGRADING.md" 2>/dev/null
+       grep -nF '광산' "$fmts" 2>/dev/null | grep -vF 'The mine is 원천 in Korean'; } || true)
+[ -z "$g20" ] || say "a shipped surface says 광산 — the Korean term is 원천 (owner, 2026-10-27): $g20"
+cblk="$REPO/.weavedoc/templates/consumer-block.md"
+if [ ! -f "$cblk" ]; then
+  say "the shipped consumer pointer ($cblk) is missing — weavedoc-ask would plant a block retyped from prose"
+else
+  grep -qF '<!-- weavedoc:consumer:begin -->' "$cblk" && grep -qF '<!-- weavedoc:consumer:end -->' "$cblk" \
+    || say "the consumer pointer lost its own markers — a re-plant could not find the block it replaces"
+  grep -qF -e '<!-- weavedoc:begin -->' -e '<!-- weavedoc:end -->' "$cblk" \
+    && say "the consumer pointer carries the mine block's markers — in a project that is also a mine, validate would compare it against claude-block.md and cry CLAUDE-BLOCK-STALE"
+  grep -qF '{MINE}/.weavedoc/READ.md' "$cblk" \
+    || say "the consumer pointer no longer sends its reader to the mine's READ.md — a pointer that points nowhere is the whole artifact gone"
+  grep -qF -- '--root "{MINE}" pull' "$cblk" \
+    || say "the consumer pointer's lookup lost --root — in a reading project that is a mine itself (or sits inside one), the runtime's walk from the working directory answers from that mine instead"
+fi
 
 [ "$fail" -eq 0 ] && echo "doccheck: docs and code agree"
 exit "$fail"

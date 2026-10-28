@@ -104,6 +104,6 @@ Open and close this run with the **step report** — the fixed shape in `.weaved
 - **Your turn** — the fill-or-accept decisions themselves: each one is the user's, and an accepted gap is a decision on the record, not a skipped item.
 
 ## Next
-"map" to extract truths for anything you filled, then "verify", then "plan".
+"map" to extract truths for anything you filled, then "verify" — and "ask" or "plan" whenever the user wants an output.
 
 > **This skill must not be run as a subagent** — it may need user interaction for fill-or-accept.

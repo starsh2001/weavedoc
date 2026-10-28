@@ -7,7 +7,7 @@
 //
 // WHAT IT CANNOT DO, stated plainly so nobody reads more into it:
 //   - It sees "a mine file is being written with no owning skill loaded". It cannot see WHICH skill
-//     the work belongs to — that judgment stays with the nine skills' own rules.
+//     the work belongs to — that judgment stays with the skills' own rules.
 //   - A write routed through Bash bypasses it entirely. So does any tool outside the matcher
 //     (MultiEdit, NotebookEdit) — the matcher is `Write|Edit` and widening it is a template edit.
 //   - A lease is forgeable. The thing being defended is memory, not malice; the intake ledger
@@ -68,9 +68,11 @@ async function readStdin () {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-// THE RECONCILED OWNERSHIP TABLE. Its source is the nine skills' own `Write-scope` blockquotes —
-// this is those declarations with their three contradictions resolved (gather writing questions.md
-// and the shield, refine refreshing catalog.md, verify writing coverage.md and changelog.md).
+// THE RECONCILED OWNERSHIP TABLE. Its source is the skills' own `Write-scope` blockquotes — this is
+// those declarations with their three contradictions resolved (gather writing questions.md and the
+// shield, refine refreshing catalog.md, verify writing coverage.md and changelog.md). weavedoc-ask
+// declares that it writes nothing in the mine, so it owns no row: under its lease every gated path
+// denies.
 // ORDER MATTERS: the first match wins, so every carve-out precedes the parent it carves out of.
 // Field-level exceptions (map's `status: stale` stamp on a plan.md, refine's `used` stamp on a
 // material) are represented as PATH-level access: a gate that tried to police fields would reject

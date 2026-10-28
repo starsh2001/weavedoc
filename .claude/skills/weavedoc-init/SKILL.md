@@ -5,7 +5,7 @@ description: First-time setup for a WeaveDoc project — opens with a fixed setu
 
 # weavedoc-init
 
-Setup of a WeaveDoc data mine — the persistent, growing truth-source that documents are drawn from. It **opens with a fixed setup interview** before creating anything. **Re-invoke init anytime to *reconfigure*** — it re-asks the interview and updates `.weavedoc/config.yaml`, without recreating folders or wiping materials/truths.
+Setup of a WeaveDoc data mine — the one growing source, refined from the user's materials, that every output (answers and documents) is drawn from. It **opens with a fixed setup interview** before creating anything. **Re-invoke init anytime to *reconfigure*** — it re-asks the interview and updates `.weavedoc/config.yaml`, without recreating folders or wiping materials/truths.
 
 > **Language — detect, then CONFIRM (don't assume).** Check the OS locale (Unix `$LANG`/`LC_*`; on Windows, the registry locale since bash `$LANG` is empty). **Then confirm it with the user** — that's the interview's Q1, asked with the language as a word, not the code (*"OS 언어가 한국어로 잡혀요 — 이 언어로 진행할까요?"*, default = the detected one; the code goes to `config.language`, never shown). Reply in the chosen language from word one. If detection returns nothing, **ASK** outright — **never silently default to English.** The choice is written to `config.language`; all later skills just read it.
 

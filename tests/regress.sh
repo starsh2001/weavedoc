@@ -3848,6 +3848,30 @@ acct_root_override_reads_and_writes_the_given_mine() {
   OUT="main allocator answered t002 · t003 · t004 (flag · variable · the copy's runtime); the copy stayed at its own t002"; RC=0
   ok
 }
+acct_consumer_pointer_lookup_reaches_the_named_mine() {
+  # The consumer pointer's lookup line (0.8.0), run the way a reading project runs it: from a project
+  # with no mine, and from a project that IS a mine of its own — the shape --root exists for, since
+  # the walk from the working directory would find that project's mine first. That project's own
+  # mine is emptied of cards, so the template's line must answer t001 from main there, and the same
+  # line WITHOUT --root must not — the control that shows the flag is what reached main.
+  local line run
+  line=$(grep -F 'pull <tag-or-keyword>' "$W/.weavedoc/templates/consumer-block.md" | sed -E 's/^[^`]*`([^`]*)`.*$/\1/')
+  case "$line" in
+    'node "{MINE}/.weavedoc/bin/weavedoc.mjs" --root "{MINE}" pull <tag-or-keyword>') ;;
+    *) bad "the consumer pointer's lookup line is not the one this case runs: '$line'"; return ;;
+  esac
+  mkworktrees || return
+  rm -f "$WTC/truths/t001.md"
+  run=${line//\{MINE\}/$NMAIN}; run=${run//<tag-or-keyword>/10%}
+  OUT=$( ( cd "$WTB" && $TO sh -c "$run" ) 2>&1 ); RC=$?
+  { [ "$RC" -eq 0 ] && has 't001'; } || { bad "from a project with no mine: rc $RC — $OUT"; return; }
+  OUT=$( ( cd "$WTC" && $TO sh -c "$run" ) 2>&1 ); RC=$?
+  { [ "$RC" -eq 0 ] && has 't001'; } || { bad "from a project that is a mine of its own: rc $RC — $OUT"; return; }
+  OUT=$( ( cd "$WTC" && $TO sh -c "${run/--root \"$NMAIN\" /}" ) 2>&1 ); RC=$?
+  has 't001' && { bad "control: without --root the line still answered from main — the leg above measured nothing: $OUT"; return; }
+  OUT="the pointer's line answered t001 from main in both projects; without --root the mine-owning project answered from its own"; RC=0
+  ok
+}
 acct_root_override_without_a_mine_is_refused() {
   # A given root without .weavedoc/ is REFUSED before any command runs (exit 2, the reason named,
   # the source named) — never answered by another root. The working directory here IS a mine, so a
@@ -5025,6 +5049,14 @@ acct_activate_prints_codex_hook_handshake() {
 block_activate_rejects_non_weavedoc_skill() {
   vrun activate frontend-design
   expect_block "usage: weavedoc activate <weavedoc-skill>"
+}
+acct_activate_accepts_the_ask_skill() {
+  # weavedoc-ask (0.8.0) owns no mine path, and its handshake is still accepted: the Codex lease has
+  # to SWITCH to it, or a session that ran map earlier would keep map's write permit through an
+  # answer. acct_hook_ask_lease_owns_no_mine_path is the gate's half.
+  vrun activate weavedoc-ask
+  expect_pass
+  expect_has "weavedoc activation handshake: weavedoc-ask"
 }
 acct_golden_outputs_current() {
   # tests/baseline/golden/ is the record of what each command PRINTS on a clean minimal mine, and
@@ -7522,6 +7554,28 @@ acct_hook_gate_allows_with_owning_lease() {
   # …and the Edit shape reaches the same decision: the gate reads file_path, never the content keys.
   hgate s1 materials/m001/converted.md Edit
   expect_pass; expect_hasnt "$DENY"
+}
+acct_hook_ask_lease_owns_no_mine_path() {
+  # weavedoc-ask writes nothing in the mine (0.8.0), so its lease opens no gated path — and it
+  # REPLACES the lease before it: a session that mapped and then asked is gated by the answer it
+  # moved to, and the refusal names the skill that owns the write. DIFFERENTIAL: the same write
+  # passes under map first, so the denials below are the ask lease's doing.
+  local p
+  hlease s1 weavedoc-map
+  hgate s1 truths/t001.md
+  { [ "$RC" -eq 0 ] && ! has "$DENY"; } || { bad "control: a map lease did not open truths/ (rc $RC): $OUT"; return; }
+  hlease s1 weavedoc-ask
+  for p in truths/t001.md materials/m001/converted.md documents/d1/plan.md questions.md gaps.md catalog.md; do
+    hgate s1 "$p"
+    { [ "$RC" -eq 0 ] && has "$DENY"; } || { bad "an ask lease let $p through (rc $RC): $OUT"; return; }
+  done
+  hgate s1 truths/t001.md
+  expect_has 'weavedoc-map'
+  expect_has 'its current lease is weavedoc-ask'
+  # Codex reaches the same lease through the handshake the skill emits.
+  hlease_codex c1 weavedoc-ask
+  OUT=$(cat "$W/.leasedir"/*.json 2>&1); RC=0
+  expect_has '"c1":{"skill":"weavedoc-ask"'
 }
 acct_codex_hook_gate_denies_apply_patch_without_lease() {
   hgate_codex c1 materials/m001/converted.md

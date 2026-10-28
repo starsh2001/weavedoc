@@ -228,4 +228,4 @@ Open and close this run with the **step report** — the fixed shape in `.weaved
 
 ## Next
 - After **material verify** → still in the mine-building phase; **map** is available to extract truths.
-- After **truths verify** → the mine is built and verified, which **closes the mine-building phase**. Writing a document is a separate phase, enterable with **plan** when the user wants — or the mine can keep growing (gather / map more). Neither is required. Present it as available ("이제 plan을 할 수 있습니다"), never as an obligation.
+- After **truths verify** → what this round covered is verified, as far as the round could see; refining goes on whenever a material arrives or an output turns something up. From here the user can **ask** the mine a question, start a document with **plan**, or keep growing the mine (gather / map more). None is required. Present them as available ("이제 원천에 물어보시거나 plan을 하실 수 있습니다"), never as an obligation.

@@ -1,53 +1,74 @@
 # WeaveDoc workflow and skills
 
-> This document defines how WeaveDoc actually runs — the steps, their order, what each produces, and how the skills are divided.
+> This document defines how WeaveDoc actually runs — the two workflows, their steps, what each produces, and how the skills are divided.
 > The *why* lives in [METHODOLOGY.md](METHODOLOGY.md); the artifact formats live in [.weavedoc/FORMATS.md](.weavedoc/FORMATS.md) (the parser contract).
 
 ---
 
 ## 1. The big picture
 
-WeaveDoc's goal is a document that is **faithful to a declared source** — nothing invented, nothing contradicting, nothing required omitted — built from materials you vouch for and gated before it ships.
+WeaveDoc keeps **one source refined from your materials** — the mine — and draws every output from it. Two workflows share that source:
 
 ```
-init (once)
-  → gather → map → plan → write → review ⇄ refine → done
-  → a finished document re-enters as a material for the next one
+refinement — the core, repeated whenever materials arrive
+  init (once) → gather → map ⇄ your rulings · verify (cold-checks each hop) · gaps (what is missing?)
+
+output — on top of the source
+  ask                                   an answer from the cards (the base form)
+  plan → write → review ⇄ refine       a document (the extension); its final re-enters as a material
+
+whatever an output turns up — a contradiction, a new fact, a correction — goes back to refinement
 ```
 
-Two loops close the line into a cycle:
-- **Ask loop** — when a document needs a necessary fact the materials lack, WeaveDoc asks; your answer becomes a cited `user-answer` material.
-- **Growth loop** — a finished `final.md` re-enters as an `origin: prior-doc` material, so the declared source grows (kept contradiction-free by the gate — the membrane).
+### Refinement — the core
+
+The work that builds and keeps the source. gather brings materials in — converted as mirrors, classified, declared; map extracts cited cards and hunts where they contradict each other; you rule on each disagreement, one at a time; verify cold-checks each hop; gaps records what is missing so each gap is filled or accepted. It repeats as materials arrive, and its goal is one state — a **settled** source: as far as anyone currently knows, every material in and declared, every fact extracted or deliberately skipped, every known contradiction ruled (or deliberately put off by you), verification done to the standard you set, every gap decided, the work committed. A contradiction or a missing fact found later re-opens the part of the source it touches. That is normal operation, not failure. (`status` still names this work by its older label, `phase: mine-building`.)
 
 Materials enter through several channels — a dropped file (`inbox/`), a **declared conversation** that gather distills (`origin: conversation`), an ask-loop answer (`user-answer`), or a finished document (`prior-doc`) — all converted, classified, and cited the same way. Whatever the channel, the user must *declare* the source; WeaveDoc never absorbs one unasked.
 
 **That declaration is now written down, not remembered.** `gather` runs `weavedoc intake` for every material, which records a digest over the original's bytes in `materials/intake-ledger.tsv`; `validate` warns (`MAT-UNDECLARED`) about a material with no such row. This is the only mechanical question asked about where a material's bytes came from, and it exists because everything downstream checks the *cards against the material* — so a material the AI invented passes every one of those checks, having written both halves. It does not prevent an invention; it takes the silent path away and leaves a record.
 
+### Output — answers first, documents on top
+
+Everything drawn out of the source is an output, and every output follows the **output contract** ([FORMATS.md](.weavedoc/FORMATS.md), "The output contract"): cite the card; take no side on a disagreement still in the conflict ledger (an answer shows both sides, a document holds the point for your ruling); say a blank is a blank; carry the labels; disclose the cards verification still owes; and send what the output turns up back to refinement instead of fixing the source.
+
+- **An answer** (`weavedoc-ask`) — the base form. The question is looked up with `pull`, the cards it leans on are read (their sealed bodies, not just their claims), the two open lanes are read once (`status --open` for the ledger, `scope --json` for what verification still owes), and the answer is laid out with each fact's source. It writes nothing to the mine.
+- **A document** (plan → write → review ⇄ refine) — the extension: a set of questions answered under a format, a tone and a review. The fidelity gate (§3) checks the contract's grounding and no-side-taking rules before a document ships, and only a clean gate produces `final.md`. (`status` names a document in flight `phase: document-writing`.)
+- **Another project** — a query from outside. A project that reads a mine kept elsewhere carries a consumer pointer (`.weavedoc/templates/consumer-block.md`) that sends its sessions to the mine's `READ.md` and spells the lookup with `--root`.
+
+### The way back
+
+Three loops close the line into a cycle:
+- **Ask loop** — WeaveDoc asking you, not you asking it (that is `weavedoc-ask`): when a document needs a necessary fact the materials lack, WeaveDoc asks, and your answer becomes a cited `user-answer` material.
+- **Growth loop** — a finished `final.md` re-enters as an `origin: prior-doc` material, so the declared source grows — and the gate is the membrane: no document carrying a known contradiction re-enters.
+- **Return from any output** — a contradiction found while answering or writing becomes a conflict-ledger entry — recorded by the document step that found it, or by map for an answer — and waits for your ruling; a fact or a correction you state while asking enters through gather and map once you declare it. An output never fixes the source itself.
+
 Each step is its own skill, invoked by natural language. State lives on disk (`status` frontmatter); you advance by doing the next thing, and the human gates still pause you (structure approval, the ask batch, the final confirm).
 
 ---
 
-## 2. The nine skills
+## 2. The ten skills
 
-One per step of the flow, plus two on-demand lanes (verify · gaps) that guard the mine between steps.
+Refinement is four skills plus init; the outputs are ask and the four document steps. verify and gaps are on-demand lanes that guard the mine between steps.
 
-| Skill | Step | What it does | Out |
+| Skill | Workflow · step | What it does | Out |
 |---|---|---|---|
-| `weavedoc-init` | 0 | First-time setup. Captures the project's character (roles · tone · language) and the per-project knobs (fidelity·conflicts·review) so later steps run autonomously. | `.weavedoc/config.yaml`, `project.md`, workspace folders |
-| `weavedoc-gather` | 1–2 | Intake `inbox/` — or a **declared conversation** — move in (inbox is a queue; outside sources are copied) / distill, convert to readable markdown (a **mirror** — nothing added), classify (role + topics + stage), **declare** (`weavedoc intake` — a digest over the original, or the ruled `--no-source`). Also owns **material retraction** (mark `status: retracted`, never delete; map re-grounds or removes the truths it grounded). | `materials/<id>/`, `catalog.md` |
-| `weavedoc-map` | 3 | Extract truths from materials, tag and classify them — and, above all, **hunt where they contradict each other** (§4). Every value carries its author (§5). Also the entry point for **correcting** an existing truth (by re-grounding, never retyping). | `truths/*.md`, `truths/coverage.md`, `truths/changelog.md`, indexes via `reindex` |
-| `weavedoc-verify` | 1–3 gate | Cold verification of the two upstream hops — `material` (원본↔converted.md) · `truths` (converted.md↔truths) — by empty-context subagents (§3's engine); baseline pinned for the round; the human confirms the run **delta** (§5), never "정확합니까?". | material `status: verified`, `truths/verify.md` |
-| `weavedoc-gaps` | coverage | Mine completeness register — declared markers, dangling references, count mismatches, peer asymmetry; every gap consciously **filled or accepted** (never a hard block). | `gaps.md` |
-| `weavedoc-plan` | 4 | Propose a structure + tone + section→material map; ask about structural gaps. | `documents/<doc-id>/plan.md` |
-| `weavedoc-write` | 5 | Draft section by section, every claim grounded and cited; check the open-conflict lane (`status --open`) before leaning on contested topics; queue necessary missing facts and ask. | `draft.md` |
-| `weavedoc-review` | 6 | The **fidelity gate** (mandatory) + a cold **advisory** panel (§3). | `review.md` |
-| `weavedoc-refine` | 7 | Resolve every fidelity violation + advisory findings per the gate; loop to a clean gate; only then `final.md`. | `final.md` |
+| `weavedoc-init` | setup · 0 | First-time setup. Captures the project's character (roles · tone · language) and the per-project knobs (fidelity·conflicts·review) so later steps run autonomously. | `.weavedoc/config.yaml`, `project.md`, workspace folders |
+| `weavedoc-gather` | refinement · 1–2 | Intake `inbox/` — or a **declared conversation** — move in (inbox is a queue; outside sources are copied) / distill, convert to readable markdown (a **mirror** — nothing added), classify (role + topics + stage), **declare** (`weavedoc intake` — a digest over the original, or the ruled `--no-source`). Also owns **material retraction** (mark `status: retracted`, never delete; map re-grounds or removes the truths it grounded). | `materials/<id>/`, `catalog.md` |
+| `weavedoc-map` | refinement · 3 | Extract truths from materials, tag and classify them — and, above all, **hunt where they contradict each other** (§4). Every value carries its author (§5). Also the entry point for **correcting** an existing truth (by re-grounding, never retyping), and the one that records a contradiction an answer found. | `truths/*.md`, `truths/coverage.md`, `truths/changelog.md`, indexes via `reindex` |
+| `weavedoc-verify` | refinement · gate on 1–3 | Cold verification of the two upstream hops — `material` (원본↔converted.md) · `truths` (converted.md↔truths) — by empty-context subagents (§3's engine); baseline pinned for the round; the human confirms the run **delta** (§5), never "정확합니까?". | material `status: verified`, `truths/verify.md` |
+| `weavedoc-gaps` | refinement · coverage | Mine completeness register — declared markers, dangling references, count mismatches, peer asymmetry; every gap consciously **filled or accepted** (never a hard block). | `gaps.md` |
+| `weavedoc-ask` | output · answer | Answer a question from the cards under the output contract — every claim cited, both sides of anything still in the ledger, a blank said as a blank, unverified grounding named; hand what the answer turns up to map · gather · gaps; plant the consumer pointer in another project on request. | nothing in the mine |
+| `weavedoc-plan` | output · document 4 | Propose a structure + tone + section→material map; ask about structural gaps. | `documents/<doc-id>/plan.md` |
+| `weavedoc-write` | output · document 5 | Draft section by section, every claim grounded and cited; check the open-conflict lane (`status --open`) before leaning on contested topics; queue necessary missing facts and ask. | `draft.md` |
+| `weavedoc-review` | output · document 6 | The **fidelity gate** (mandatory) + a cold **advisory** panel (§3). | `review.md` |
+| `weavedoc-refine` | output · document 7 | Resolve every fidelity violation + advisory findings per the gate; loop to a clean gate; only then `final.md`. | `final.md` |
 
 ---
 
 ## 3. Review: the fidelity gate + the advisory panel
 
-Step 6 runs in two distinct passes — keep them separate, because one is the product and the other is polish.
+Step 6 runs in two distinct passes — keep them separate, because one is the document's warranty and the other is polish.
 
 ### A. The fidelity gate — mandatory, not editable, never skipped
 
@@ -78,6 +99,10 @@ human's, and the machine keeps the ledger and pulls the tripwire.
 1. **Detect** (`map` — the AI's judgment): extract truths and tag them; for each tag cluster,
    compare truths and judge disagreement on the fly. Tags are the neighbourhood that keeps the
    AI from reading everything; the "same fact?" call is made inside that neighbourhood.
+   Detection is not map's alone — write checks before it cites, review's A0 re-hunts, and an
+   answer can find two cards disagreeing (`weavedoc-ask`). Every such find comes to this same
+   ledger: write and review record theirs through the CLI, and an answer, which writes nothing,
+   hands its find to map. No contradiction is a goal, and a late find is the method working.
 2. **Record** (the machine's ledger): a detected disagreement becomes an entry in
    `.weavedoc-state/conflicts.json` — targets (the standing cards, `[]` when nothing is
    settled), candidates (each claim with its source, losslessly), created. No card changes.
@@ -156,7 +181,7 @@ It's a bonus enforcement floor (CI-friendly); the core loop runs on the skills +
 - **The gate and the advisory panel spawn cold reviewers as subagents** (empty context = independence). Run the skills from the main session; never run a weavedoc skill *as* a subagent (it then can't spawn reviewers and degrades to a warm self-check).
 - **One writing session per mine, at a time** (the single-writer contract — FORMATS.md). Cold reviewers read; they never write. Two sessions writing to one mine can lose committed work silently, and re-running the command is *not* the repair for a lost seal or verification row. The CLI refuses a second mutating command, but it cannot see an agent editing mine files directly — so don't point two working sessions at the same mine.
 - **One step per skill** keeps any single session bounded — no session carries the whole build. Each skill reads only what it needs from disk at the time.
-- **The split is by *step*, not by role.** Each step ends and hands to the next explicitly. WeaveDoc fixes only the order of steps, the gate, and the conflict rules — it leaves *what to write* within each step open. The methodology is built into the skills; this document is the map.
+- **The split is by *step*, not by role.** Each step ends and hands to the next explicitly. WeaveDoc fixes only the order of steps, the gate, the conflict rules and the output contract — it leaves *what to write* within each step open. The methodology is built into the skills; this document is the map.
 
 ---
 

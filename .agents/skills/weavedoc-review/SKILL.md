@@ -10,7 +10,7 @@ The data mine's output quality gate — did the document stay faithful to the mi
 - **A. Fidelity gate (mandatory).** weavedoc's warranty — *did the draft stay faithful to the declared materials?* Always runs; cannot be skipped or edited away. Blocking.
 - **B. Advisory panel (optional).** A cold multi-persona pass for quality and persuasiveness. Improves the draft; never blocks. Nice-to-have.
 
-The gate is the product; the panel is polish. Keep them separate.
+The gate is the document's warranty — the output contract's grounding and no-side-taking rules, checked before it ships; the panel is polish. Keep them separate.
 
 > **Language: read it first.** Read `language:` from `.weavedoc/config.yaml` and write **every** reply in that language (the cold reviewers' findings too). These skill files are English; your output is not.
 

@@ -1,6 +1,14 @@
 # UPGRADING — 이 런타임은 이주기를 싣지 않습니다
 
-이 런타임은 **v3 전용**이고, 마이그레이션 도구를 싣지 않습니다. v2→v3 이주기는 0.6.15에서 은퇴했습니다 — v1 경로가 먼저 밟았던 것과 같은 방식으로, **그것을 실은 마지막 번들에 핀으로 고정**해 두었습니다. 은퇴의 근거는 소유자 재정입니다: 사용자가 한 명, 광산이 하나(이미 v3)뿐이라 이 경로의 손님이 영원히 없고, 미래의 사용자는 현행 스키마에서 시작합니다.
+이 런타임은 **v3 전용**이고, 마이그레이션 도구를 싣지 않습니다. v2→v3 이주기는 0.6.15에서 은퇴했습니다 — v1 경로가 먼저 밟았던 것과 같은 방식으로, **그것을 실은 마지막 번들에 핀으로 고정**해 두었습니다. 은퇴의 근거는 소유자 재정입니다: 사용자가 한 명, 원천이 하나(이미 v3)뿐이라 이 경로의 손님이 영원히 없고, 미래의 사용자는 현행 스키마에서 시작합니다.
+
+## 0.8.0: 질의 응답 스킬과 출력 계약
+
+데이터 이주는 없습니다. 스킬 하나(`weavedoc-ask`)와 템플릿 하나(`.weavedoc/templates/consumer-block.md`)가 새로 생겼습니다.
+
+- **스킬 트리는 통째로 복사합니다.** `.claude/skills/weavedoc-ask/`와 `.agents/skills/weavedoc-ask/`는 새 폴더라서, 있던 `weavedoc-*` 폴더만 덮어쓰면 빠집니다. 번들(`.weavedoc/`)도 평소처럼 복사합니다. 런타임의 `activate`가 새 스킬 이름을 받아야 Codex에서 그 스킬의 handshake가 통합니다.
+- **다시 심을 것은 없습니다.** CLAUDE.md · AGENTS.md 포인터 블록과 hook entry는 그대로이므로 `weavedoc-init`을 다시 돌리지 않아도 됩니다.
+- **다른 프로젝트에서 이 원천을 읽게 하려면** 그 프로젝트의 CLAUDE.md · AGENTS.md에 소비자 포인터를 심습니다. 원천의 프로젝트에서 `weavedoc-ask`에게 "다른 프로젝트에서 이 원천을 쓰게 해 줘"라고 하면 됩니다. 그 프로젝트의 세션이 원천 폴더를 읽을 수 있도록 호스트가 열어 줘야 합니다(Claude Code는 추가 허용 폴더).
 
 ## 0.7.14: Human queue의 상태 단어
 
@@ -20,22 +28,22 @@
 
 Codex project hook은 trusted project에서만 load됩니다. reconfigure 뒤 `/hooks`에서 entry를 한 번 review하고, prompt가 나오면 project를 trust합니다. 이 단계 전에도 skills와 runtime command는 동작하지만, session별 write gate는 load되지 않습니다.
 
-## 0.7.7: git 워크트리 세션 — 마인 하나를 루트로 지명
+## 0.7.7: git 워크트리 세션 — 원천 하나를 루트로 지명
 
 데이터 이주는 없습니다. 런타임이 `--root <dir>`(명령 앞)과 `WEAVEDOC_ROOT`를 받고, 스킬과 hook 템플릿이 런타임을 `node "${WEAVEDOC_ROOT:+$WEAVEDOC_ROOT/}.weavedoc/bin/…"`로 부릅니다. 변수가 없으면 접두가 비어 지금과 같은 상대 경로가 됩니다.
 
 - **번들과 스킬 트리**는 평소처럼 복사합니다(`.weavedoc/`, `.claude/skills/weavedoc-*`, `.agents/skills/weavedoc-*`).
-- **심어 둔 hook entry**는 `weavedoc-init` 재실행(reconfigure)으로 다시 심어야 새 형태가 됩니다. 0.7.7 이전 entry는 `HOOKS-STALE`이 아니라 **`HOOKS-RELATIVE`**(Codex는 `CODEX-HOOKS-RELATIVE`) 알림을 받습니다 — 실패가 아니라 알림입니다. 접두는 절대 경로 접두와 같은 "환경" 규칙으로 비교되고, hook 스크립트가 `WEAVEDOC_ROOT`를 스스로 읽으므로 옛 entry도 워크트리에 `.weavedoc/` 사본이 있으면 지명된 마인을 판정합니다. 다시 심어야 하는 것은 `.weavedoc/`를 추적하지 않아 워크트리에 사본이 없는 저장소입니다. 거기서 옛 entry는 스크립트를 찾지 못해 실패하고, 게이트는 설계대로 열린 채 아무 말 없이 지나갑니다. 저장소가 `.weavedoc/`를 추적하는지는 `validate`가 볼 수 없으므로, 알림은 옛 형태를 만나면 늘 나옵니다.
-- **CLAUDE.md / AGENTS.md 포인터 블록**도 바뀌었습니다(`pull` 예시가 접두 형태가 되고, `WEAVEDOC_ROOT`가 있으면 마인이 그 폴더라는 한 줄이 생김). 다시 심기 전까지 `CLAUDE-BLOCK-STALE` / `AGENTS-BLOCK-STALE`이 나옵니다 — 같은 reconfigure가 둘 다 고칩니다.
-- **에이전트의 파일 작업**: 아홉 스킬과 `READ.md`가 "`WEAVEDOC_ROOT`가 있으면 모든 마인 경로(`materials/`, `truths/`, `documents/`, `.weavedoc/` …)는 그 폴더 기준"이라고 말합니다. 워크트리 세션이 그 폴더를 읽고 쓸 수 있도록 호스트가 열어 줘야 합니다 — Claude Code는 추가 허용 폴더(additional directory), Codex는 쓰기 가능 경로(writable root)로. init이 심는 하네스·git 파일(`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `.codex/hooks.json`, `.ignore`, `.gitattributes`)은 마인 경로가 아니므로 세션이 도는 체크아웃에 그대로 둡니다.
+- **심어 둔 hook entry**는 `weavedoc-init` 재실행(reconfigure)으로 다시 심어야 새 형태가 됩니다. 0.7.7 이전 entry는 `HOOKS-STALE`이 아니라 **`HOOKS-RELATIVE`**(Codex는 `CODEX-HOOKS-RELATIVE`) 알림을 받습니다 — 실패가 아니라 알림입니다. 접두는 절대 경로 접두와 같은 "환경" 규칙으로 비교되고, hook 스크립트가 `WEAVEDOC_ROOT`를 스스로 읽으므로 옛 entry도 워크트리에 `.weavedoc/` 사본이 있으면 지명된 원천을 판정합니다. 다시 심어야 하는 것은 `.weavedoc/`를 추적하지 않아 워크트리에 사본이 없는 저장소입니다. 거기서 옛 entry는 스크립트를 찾지 못해 실패하고, 게이트는 설계대로 열린 채 아무 말 없이 지나갑니다. 저장소가 `.weavedoc/`를 추적하는지는 `validate`가 볼 수 없으므로, 알림은 옛 형태를 만나면 늘 나옵니다.
+- **CLAUDE.md / AGENTS.md 포인터 블록**도 바뀌었습니다(`pull` 예시가 접두 형태가 되고, `WEAVEDOC_ROOT`가 있으면 원천이 그 폴더라는 한 줄이 생김). 다시 심기 전까지 `CLAUDE-BLOCK-STALE` / `AGENTS-BLOCK-STALE`이 나옵니다 — 같은 reconfigure가 둘 다 고칩니다.
+- **에이전트의 파일 작업**: 스킬과 `READ.md`가 "`WEAVEDOC_ROOT`가 있으면 모든 원천 경로(`materials/`, `truths/`, `documents/`, `.weavedoc/` …)는 그 폴더 기준"이라고 말합니다. 워크트리 세션이 그 폴더를 읽고 쓸 수 있도록 호스트가 열어 줘야 합니다 — Claude Code는 추가 허용 폴더(additional directory), Codex는 쓰기 가능 경로(writable root)로. init이 심는 하네스·git 파일(`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `.codex/hooks.json`, `.ignore`, `.gitattributes`)은 원천 경로가 아니므로 세션이 도는 체크아웃에 그대로 둡니다.
 - **Codex**: hook 명령 문자열이 바뀌었고 Windows용 `commandWindows`가 생겼습니다(Codex는 Windows에서 hook을 `cmd.exe /C`로 실행하므로 POSIX 표기가 통하지 않습니다). reconfigure 뒤 `/hooks`에서 entry를 다시 review하고, prompt가 나오면 trust합니다.
 - 호스트는 `weavedoc version`의 `capabilities: root-override`(`--json`에서는 `"capabilities"` 배열)로 지원 여부를 판별합니다.
 
-## 스키마가 낡은 광산을 만나면
+## 스키마가 낡은 원천을 만나면
 
-버전 게이트가 살아 있으므로, 낡은 광산은 어느 일반 명령에서든 한 가지 답 — 어느 체크아웃으로 가라 — 를 받습니다. 판정 없이 거절만 합니다(v2 카드는 v3 필수 키를 전부 만족해서, 게이트가 없으면 v3 규칙 아래 깨끗하게 **오통과**합니다 — 게이트는 이주기와 달리 은퇴하지 않습니다).
+버전 게이트가 살아 있으므로, 낡은 원천은 어느 일반 명령에서든 한 가지 답 — 어느 체크아웃으로 가라 — 를 받습니다. 판정 없이 거절만 합니다(v2 카드는 v3 필수 키를 전부 만족해서, 게이트가 없으면 v3 규칙 아래 깨끗하게 **오통과**합니다 — 게이트는 이주기와 달리 은퇴하지 않습니다).
 
-| 광산 | 경로 |
+| 원천 | 경로 |
 |---|---|
 | **v2** | 고정 브리지 런타임 **v0.6.14 (commit `ccdd8f8`)** — v2→v3 이주기를 실은 마지막 번들. 그 체크아웃의 `weavedoc upgrade --check` / `--apply`와 그 시점의 이 문서가 정본입니다 |
 | **v1** | 먼저 고정 브리지 런타임 **v0.5.21 (commit `a1c3687`)** 의 `weavedoc upgrade`로 v2까지, 그다음 위의 v0.6.14 브리지로 v3까지 |
@@ -52,15 +60,15 @@ Codex project hook은 trusted project에서만 load됩니다. reconfigure 뒤 `/
 
 브리지에서 이주를 마치고 이 런타임으로 돌아오면, `init`이 `CLAUDE.md`와 `AGENTS.md`에 심은 `<!-- weavedoc:begin -->` block은 여전히 이전 bundle의 것입니다. `validate`가 `CLAUDE-BLOCK-STALE` 또는 `AGENTS-BLOCK-STALE`로 알려 주며, 수리는 `weavedoc-init` 재실행(reconfigure)입니다. marker 바깥의 project-specific text는 그대로 남습니다.
 
-## 광산 루트의 줄바꿈 속성 (`.gitattributes`)
+## 원천 루트의 줄바꿈 속성 (`.gitattributes`)
 
-`init`의 다섯째 멱등 보장 클래스입니다. **이 클래스보다 먼저 만들어진 광산에는 이 파일이 없습니다** — 심어지는 파일이라 번들 교체로는 들어오지 않고, `weavedoc-init` 재실행(reconfigure)이 수리입니다.
+`init`의 다섯째 멱등 보장 클래스입니다. **이 클래스보다 먼저 만들어진 원천에는 이 파일이 없습니다** — 심어지는 파일이라 번들 교체로는 들어오지 않고, `weavedoc-init` 재실행(reconfigure)이 수리입니다.
 
 없을 때의 증상은 조용하지 않습니다. `core.autocrlf=true`가 기본인 플랫폼에서 체크아웃하면 디스크 바이트가 LF에서 CRLF로 바뀌고, 바이트를 그대로 해시하는 지문은 전부 어긋납니다. 실측(Echo, 2026-09-22): 자료 19건이 유입 지문 변경으로 보고됐고, 디스크의 CRLF를 LF로 환산하자 19건 전부 다시 일치했으며 Git에 저장된 바이트도 일치했습니다. 해시 검사는 정확했고 변조는 없었으며 신호의 전부가 체크아웃이었습니다.
 
-번들 안의 `.weavedoc/.gitattributes`는 `.weavedoc/**`만 고정합니다. 루트 파일은 복사한 폴더에 딸려 가지 않으므로, 광산 자신의 증거는 그 고정 밖에 있었습니다.
+번들 안의 `.weavedoc/.gitattributes`는 `.weavedoc/**`만 고정합니다. 루트 파일은 복사한 폴더에 딸려 가지 않으므로, 원천 자신의 증거는 그 고정 밖에 있었습니다.
 
-**두 층은 반대 규칙이고 합치면 안 됩니다.** 생성되는 광산 텍스트는 LF로 고정하고, 원본(`materials/*/source.*`, `inbox/**`)은 `-text`로 **양방향 변환을 모두 끕니다**. 원본을 LF로 고정하는 것은 수리가 아니라 증거를 고쳐 쓰는 일입니다 — 원본은 도착한 그 바이트일 때만 원본입니다. 컨테이너 원본(docx·hwpx·xlsx)은 바이너리 zip이기도 합니다.
+**두 층은 반대 규칙이고 합치면 안 됩니다.** 생성되는 원천 텍스트는 LF로 고정하고, 원본(`materials/*/source.*`, `inbox/**`)은 `-text`로 **양방향 변환을 모두 끕니다**. 원본을 LF로 고정하는 것은 수리가 아니라 증거를 고쳐 쓰는 일입니다 — 원본은 도착한 그 바이트일 때만 원본입니다. 컨테이너 원본(docx·hwpx·xlsx)은 바이너리 zip이기도 합니다.
 
 셋째 범주는 **설치된 스킬 트리**(`.claude/skills/weavedoc-*`·`.agents/skills/weavedoc-*`, LF 고정)입니다. 설치본은 release manifest와 디스크 바이트의 해시 대조로 검사하는데, 체크아웃이 스킬을 CRLF로 다시 쓰면 byte-identical한 설치가 그 대조에서 탈락합니다(2026-09-22 하루에 두 번 실측). manifest가 싣는 경계(`weavedoc-*`)로만 스코프하므로 하네스가 같은 루트에 자기 스킬을 미러링해도 건드리지 않습니다. `.codex/hooks.json`은 `JSON.parse` 비교라 CRLF에 면역이고, `.gitattributes` 자신은 CRLF로 체크아웃돼도 파싱되므로 — 둘 다 실측 — 고정하지 않습니다.
 

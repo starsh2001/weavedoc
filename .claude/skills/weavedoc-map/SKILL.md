@@ -176,6 +176,6 @@ Open and close this run with the **step report** — the fixed shape in `.weaved
 - **Your turn** — every conflict ruling (the machine never resolves one), the ambiguous tag decisions, and any correction whose re-grounding needs a new material.
 
 ## Next
-Still in the **mine-building phase**. **verify** (truths mode) is available to cold-check extraction fidelity (recommended guard, skippable). Once truths are verified, the mine-building phase is complete and **plan** — the document-writing phase — becomes available *when the user wants it*; the mine can also keep growing. Offer, don't direct ("이제 verify를 할 수 있습니다"), never an obligation.
+Still in the **mine-building phase** — refining. **verify** (truths mode) is available to cold-check extraction fidelity (recommended guard, skippable). The cards can already be read out: **ask** answers a question from them (disclosing any that verification still owes), and **plan** starts a document *when the user wants one*; the mine can also keep growing. Offer, don't direct ("이제 verify를 할 수 있습니다"), never an obligation.
 
 > **This skill must not be run as a subagent** — it may need user interaction for conflict resolution.

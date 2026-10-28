@@ -382,9 +382,11 @@ function cmdInterview (surface = 'claude') {
   return 0
 }
 
+// weavedoc-ask owns no mine path, and its handshake is still recorded: the lease SWITCHES to it, so
+// a mine write attempted during an answer meets the gate, whose refusal names the owning skill.
 const WEAVEDOC_SKILLS = new Set([
   'weavedoc-init', 'weavedoc-gather', 'weavedoc-map', 'weavedoc-verify', 'weavedoc-gaps',
-  'weavedoc-plan', 'weavedoc-write', 'weavedoc-review', 'weavedoc-refine'
+  'weavedoc-ask', 'weavedoc-plan', 'weavedoc-write', 'weavedoc-review', 'weavedoc-refine'
 ])
 
 function cmdActivate (skill) {
