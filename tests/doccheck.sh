@@ -80,14 +80,15 @@ done
 # places, never that a reader follows it. The token is the rule's own vocabulary; renaming the
 # concept legitimately moves this list too. No extraction step, so no separate vacuity guard: a
 # missing file fails grep the same as a missing sentence.
+# (0.9.0: verify stopped counting rounds — one pass per step — so its SKILL left this list and the
+# FORMATS owner is now review.md's field contract. Four owners.)
 for f in \
   ".claude/skills/weavedoc-review/references/reviewers.md" \
   ".claude/skills/weavedoc-review/SKILL.md" \
-  ".claude/skills/weavedoc-verify/SKILL.md" \
   ".weavedoc/FORMATS.md" \
   ".weavedoc/templates/review.md"; do
   grep -qE 'bar-cross|crosses the blocking bar' "$REPO/$f" \
-    || say "the bar-crossing reset rule is missing from $f — five owners share this contract (engine, both counting SKILLs, FORMATS field contract, review template); one silent absence re-opens the two-documents-two-answers split (.15-.17)"
+    || say "the bar-crossing reset rule is missing from $f — four owners share this contract (engine, the counting SKILL, FORMATS' review.md field contract, review template); one silent absence re-opens the two-documents-two-answers split (.15-.17)"
 done
 
 # 7. The tag discipline is map's to carry — four sentences, text-checked (acceptance test 19 of
@@ -101,7 +102,7 @@ map="$REPO/.claude/skills/weavedoc-map/SKILL.md"
 for s in \
   "read the existing tag list first" \
   "Reuse similar tags" \
-  "tag choice is ambiguous, ask the user" \
+  "tag choice is ambiguous, keep both" \
   "re-check that its tags still fit"; do
   grep -qF "$s" "$map" || say "map's tag discipline lost a rule: '$s' — the tag vocabulary is the machine's whole search net (§3), and this text check is acceptance test 19's teeth"
 done
@@ -286,33 +287,38 @@ grep -qF 'provenance annotation, not content' "$REPO/.weavedoc/FORMATS.md" \
 # follower would read is present, never that a cycle obeyed it. The tokens are the rules' own
 # vocabulary; rewording the redesign legitimately moves this list too. No extraction step, so no
 # separate vacuity guard: a missing file fails grep the same as a missing sentence.
+# 0.9.0 retired that cycle for verify (the 2026-11-03 measurement: one cold reading found every known
+# tension of a mine for a tenth of what the cycle spent finding fewer — CHANGELOG 0.9.0). verify's spine is now the one-pass shape, pinned below; reviewers.md keeps its pins because the
+# document review still runs the cycle's engine.
 vfy="$REPO/.claude/skills/weavedoc-verify/SKILL.md"
 rev="$REPO/.claude/skills/weavedoc-review/references/reviewers.md"
 for s in \
-  "then prove the repair" \
-  "Collect — no fixes" \
-  "nothing new twice in a row" \
-  "Triage once, with the full set" \
-  "Repair once per class" \
-  'Prove the repair — `repeat` lives here' \
-  "never where to stop reading" \
-  "Subtract first" \
-  "an unmeasured option, and stated as one" \
-  "meaning relocated" \
-  "about the TAG, not about the entry"; do
+  "Persistence lives in what a pass is given, not in repeating passes" \
+  "There is no second round, no lens split, no defender, no consecutive-clean count" \
+  "Results on disk, one line back" \
+  "Do not hand reading to the smallest tier" \
+  "whole, by one cold reader" \
+  "every scope card meets every card outside its group in exactly one read" \
+  "Never pick the cards a reader sees" \
+  "this is the only verdict that reaches the user" \
+  "None of these is put to the user" \
+  "Spans only the user can settle never block" \
+  "by **subtracting first**" \
+  "it is not a question to the user"; do
   grep -qF "$s" "$vfy" \
-    || say "verify's One cycle lost a spine sentence: '$s' — the collect→triage→repair→prove order and its gates (owner-initiated 2026-08-28) are carried by these sentences and nothing else"
+    || say "verify's one-pass shape lost a spine sentence: '$s' — the single cold pass per step, the whole-index reading (swept, never picked, above the bound) and the ask-only-obvious judge (0.9.0, owner-ruled 2026-11-03) are carried by these sentences and nothing else"
 done
 for s in \
   "closable — but only when the showing is complete" \
   "with its non-zero count" \
-  "never outranks a spec rule that leaves no discretion" \
-  "hands off a found-list, not classifications"; do
+  "never outranks a spec rule that leaves no discretion"; do
   grep -qF "$s" "$rev" \
     || say "reviewers.md lost a triage-authority sentence: '$s' — the evidence-bar closes and the collection hand-off exception are the engine's half of the cycle redesign"
 done
-grep -qF 'repair-proof phase' "$REPO/.weavedoc/FORMATS.md" \
-  || say "FORMATS no longer says repeat is counted in the repair-proof phase — the field contract would describe the retired alternating loop"
+grep -qF 'a run is three single passes' "$REPO/.weavedoc/FORMATS.md" \
+  || say "FORMATS' truths/verify.md contract no longer says a run is three single passes — the field contract would describe the retired round loop"
+grep -qF 'What reaches the loop during refinement' "$REPO/.weavedoc/FORMATS.md" \
+  || say "FORMATS' decision loop lost the refinement scope (only obvious semantic conflicts are asked, 2026-11-03) — a cold session would ask about tags and wording again"
 
 # 14. The authority axis has an owner in every skill — all sharing one byte-identical opening (the shape
 # check 11 uses for the skill-handoff block, for the same reason: a drifted copy teaches a different
@@ -484,10 +490,12 @@ grep -qF "the user closes the advisory lane" "$REPO/.weavedoc/templates/review.m
 # row's sentence passing grep proves nothing about the step that renders the delta. TEXT check,
 # same honesty as 5-7: presence, never obedience. (.claude copy checked; check 11's byte-compare
 # territory covers the .agents twin.)
-grep -qF "A value the user chose in a visible exchange is listed in the delta and never re-asked" "$REPO/.claude/skills/weavedoc-verify/SKILL.md" \
-  || say "verify's Authority row lost the confirmation-axis rule — a standard mine goes back to confirming like a strict one, the exact friction 0.6.13 removed"
-grep -qF "Highlight the machine-alone judgment set" "$REPO/.claude/skills/weavedoc-verify/SKILL.md" \
-  || say "verify's delta step no longer scopes the highlight to machine-alone judgments — the step that renders the delta re-raises user-chosen values while the Authority row above it says never re-asked (the measured in-file two-answers drift)"
+# 0.9.0 retired verify's per-run confirmation delta (owner, 2026-11-03); the axis survives in the
+# report: a machine-alone judgment is a one-line notice, a user-chosen value is never re-asked.
+grep -qF "is listed in the report under **Your turn** as a one-line notice, not a question" "$REPO/.claude/skills/weavedoc-verify/SKILL.md" \
+  || say "verify no longer scopes its notices to machine-alone judgments — the report would turn back into a confirmation list, the 112-card surface 0.9.0 removed"
+grep -qF "is never re-asked" "$REPO/.claude/skills/weavedoc-verify/SKILL.md" \
+  || say "verify lost the confirmation-axis rule — a user-chosen value could be asked again, the exact friction 0.6.13 removed"
 grep -qF "never re-asked" "$REPO/.weavedoc/FORMATS.md" \
   || say "FORMATS' provenance contract no longer separates the re-verify set from the confirmation surface — 'highlighted in the delta' alone reads as ask-again to a cold session that opens the field contract first"
 grep -qF "never re-asked" "$REPO/WORKFLOW.md" \

@@ -20,7 +20,7 @@ WeaveDoc's answer: one source where every fact is a cited card; every known disa
 
 ```
 refinement — the core, repeated whenever materials arrive
-  init (once) → gather → map ⇄ your rulings · verify (cold-checks each hop) · gaps (what is missing?)
+  init (once) → gather → map → verify (cold-checks each hop, reads the index for conflicts) ⇄ your rulings · gaps (what is missing?)
 
 output — on top of the source
   ask                                   an answer from the cards (the base form)
@@ -31,7 +31,7 @@ whatever an output turns up — a contradiction, a new fact, a correction — go
 
 - **Materials first.** Everything is built from materials you provide — files, or a conversation you declare as the source. Each is converted as a mirror (nothing added) and declared on the record, so a material that appeared from nowhere is visible as such.
 - **Cards, not summaries.** Every fact becomes a card: a one-line claim over a verbatim quote of its material, with its location, tags, and who authored the value (stated · adopted · derived). A card that exists is canonical; a correction edits it in place.
-- **Contradictions never hidden.** map hunts disagreements across each tag cluster — **including where your own sources disagree with each other**. A disagreement goes into the conflict ledger, never onto a card, and is laid before you one at a time. Until you rule, it blocks any document from shipping, and an answer shows both sides.
+- **Contradictions never hidden.** verify reads the whole claim index for disagreements — **including where your own sources disagree with each other**. An obvious one goes into the conflict ledger, never onto a card, and is laid before you one at a time; a lesser tension is recorded with both sides and reported, not asked. Until you rule, it blocks any document from shipping, and an answer shows both sides.
 - **Gaps known.** gaps records what the source implies but lacks — a "TBD", an undefined name, a count that does not add up — and each one is filled or accepted, never silently passed.
 - **One contract for every output.** An answer and a document follow the same rules (`.weavedoc/FORMATS.md`, "The output contract"): cite the card, take no side on what is unruled, say a blank is a blank, carry the labels, disclose what is not yet verified, and send back what turns up. A document's **fidelity gate** checks the first two — grounding and no side-taking — before final, a check that cannot be skipped or edited away. On top of the gate, a cold multi-persona review polishes; it advises and never blocks.
 - **The source grows.** New materials, your rulings, and what outputs send back — a finished document re-enters as a material, a fact you state enters when you declare it — keep refining the one source.
@@ -42,8 +42,8 @@ whatever an output turns up — a contradiction, a new fact, a correction — go
 |---|---|---|
 | `weavedoc-init` | setup | First-time setup and reconfiguration. Creates the workspace, `project.md` (the project's character · roles · tone), and `.weavedoc/config.yaml`; plants the harness pointers and hooks. |
 | `weavedoc-gather` | refinement | Collect materials from `inbox/` (or a declared conversation), classify each (role + topics), convert to readable markdown, declare it. → `materials/`, `catalog.md`. |
-| `weavedoc-map` | refinement | Extract atomic truths from materials, tag and classify them, hunt contradictions and lay each before you for a ruling; correct existing truths on demand. → `truths/*.md`, `truths/changelog.md`, indexes via `reindex`. |
-| `weavedoc-verify` | refinement | Cold verification of the two upstream hops — material (원본↔converted.md) and truths (converted.md↔truths) — by empty-context subagents; baseline pinned, human confirms the run **delta**. → material `status: verified`, `truths/verify.md`. |
+| `weavedoc-map` | refinement | Extract atomic truths from materials one material at a time, tag and classify them; lay each conflict before you for a ruling; correct existing truths on demand. → `truths/*.md`, `truths/changelog.md`, indexes via `reindex`. |
+| `weavedoc-verify` | refinement | One cold pass per step — material (원본↔converted.md, one reviewer per material) and truths (each card against its quote, one reading of the whole claim index for contradictions — swept in reads above 300 KB — and a judge pass that asks you only about obvious semantic conflicts). → material `status: verified`, `truths/verify.md`, conflict entries. |
 | `weavedoc-gaps` | refinement | Mine completeness register — declared markers, dangling references, count mismatches, peer asymmetry; every gap consciously **filled or accepted**. → `gaps.md`. |
 | `weavedoc-ask` | output · answer | Answer a question from the cards under the output contract — every claim cited, both sides of anything unruled, a blank said as a blank; what an answer turns up goes back to map · gather · gaps. **Writes nothing to the mine.** Plants the consumer pointer in another project on request. |
 | `weavedoc-plan` | output · document | Propose a document structure (template) + tone + outline, mapping each section to its materials; ask about structural gaps. → `documents/<id>/plan.md`. |
@@ -67,9 +67,9 @@ truths/
   t<NNN>.md            atomic facts extracted from materials (tagged, with status + provenance; ids zero-padded to 3+ digits: t001, t042, t1000)
   index.md             flat one-line-per-truth index (generated by reindex only)
   tree.md              tag-grouped view for dashboard (generated by reindex only)
-  coverage.md          extraction coverage manifest (element → truth ids — T2's audit surface)
-  changelog.md         append-only run log — the delta the human confirms
-  verify.md            truths-verification state (verdict table · verified units · human queue)
+  coverage.md          extraction coverage manifest (element → truth ids — the extraction's audit surface)
+  changelog.md         append-only run log — what changed, run by run
+  verify.md            truths-verification state (run status · verified units · human queue · adjudications)
 documents/<doc-id>/
   plan.md               template · tone · outline · section→material map
   draft.md              the draft, improved in place
@@ -81,7 +81,7 @@ gaps.md                 the mine completeness register (# Open / # Accepted)
 .weavedoc/schema         the format contract (machine SoT; FORMATS.md mirrors it)
 .weavedoc/READ.md        the read protocol — how ANY consumer safely reads the mine
 .weavedoc/bin/weavedoc.mjs  deterministic checks — validate · pull · impact · status · scope ·
-                         intake · attest · seal-review · consecrate · gaps · census ·
+                         readset · intake · attest · seal-review · consecrate · gaps · census ·
                          reindex · retag · version · lang · locale · interview · activate
 .weavedoc/bin/lib/       the runtime's modules (the behavior lives here, not in the entrypoint)
 .weavedoc/VERSION        the version (SemVer, bumped every bundle) — the git tag and the
@@ -97,7 +97,7 @@ WeaveDoc ships the same ten skills for Claude Code and Codex. To use it in a pro
 
 1. Copy `.weavedoc/` and the skill root for your harness: `.claude/skills/weavedoc-*` for Claude Code, `.agents/skills/weavedoc-*` for Codex, or both for a dual-harness repo.
 2. Ask Claude Code or Codex: **"weavedoc init"** — it creates the workspace and `.weavedoc/config.yaml`, plants the matching instruction pointers, and wires both hook surfaces.
-3. **Refinement:** drop materials into `inbox/`, then **"gather"** → **"map"**, with **"verify"** after each to cold-check the hop and **"gaps"** to check what is missing. Rule each disagreement as map lays it before you — or later; it waits in the ledger.
+3. **Refinement:** drop materials into `inbox/`, then **"gather"** → **"map"**, with **"verify"** after each to cold-check the hop and **"gaps"** to check what is missing. Rule each obvious conflict verify puts before you — or later; it waits in the ledger. Lesser tensions are recorded with both sides, not asked.
 4. **Ask:** **"원천에서 찾아줘 — …"** / **"what does the mine say about …"** — an answer from the cards, each fact with its source.
 5. **Write a document** when you want one: **"plan the report"** → **"write it"** → **"review it"** (→ **"refine"** until clean).
 
@@ -135,6 +135,7 @@ On Codex, project hooks run only in a trusted project. After init, review `/hook
 - `gaps` — the mechanical declared-marker scan (미정/TBD/unchecked checkboxes) that floors the `weavedoc-gaps` skill.
 - `impact <material-id>` — which truths were extracted from a material and which documents cite it (the blast radius when a source is superseded or re-opened).
 - `scope` — what a verify round still owes, split by evidence class: **verified (digest-bound)** — a `truths/verify-ledger.tsv` row whose sha256 matches the unit's current bytes · **legacy-unbound** — a digest-less v1 record (a material's own `status: verified`, or a markdown `## Verified units` row) that is preserved history but binds no bytes · **stale** — digest mismatch, the unit changed after verification · **failed** · **unverified**. A round owes `unverified + stale + failed`; legacy-unbound is re-verified by risk priority, not wholesale. It also prints the **intake** lane — `declared (digest-bound) · no-source · legacy-unbound · stale · undeclared` — and this is where the intake digests are actually compared, because it is the command that re-reads every original (`validate` and `census` report row presence only, and say so). The verify skill reads its round scope from here rather than deciding it — asked which truths a round owed, a real run answered "all of them" and put five cold reviewers across 264 truths, three rounds deep, when the answer was 40.
+- `readset [--kb <n>] <dir> [<tNNN>...]` — what verify's reading pass reads, computed from `scope` (ids named after `<dir>` join the scope: legacy-unbound cards a run re-covers by risk). Up to 300 KB the claim index is read **whole** by one reader and the command only says so. Above it, it writes one file per read into `<dir>` (new or empty, outside the mine): a group of the scope's cards under `## Scope`, a chunk of the rest of the mine under `## Mine`, each read within the bound, so that **every scope card meets every card outside its group in exactly one read**, and the cards of one group meet in each of its reads — a whole-mine scope included, its groups each meeting the groups before them. Beside the reads it writes `groups.txt`, one line of ids per group: verify finishes a large run one group at a time and attests each group's line as it lands, so a run that stops resumes at the first group still owed and reads nothing twice. Nothing is picked: measured on a 2,617-card mine, choosing each new card's nearest cards lost a user's instruction card at rank 360, while sweeping found every planted conflict. Similarity only decides which cards share a chunk. Read-only for the mine. Refuses, naming the cause: a stale index (`reindex` first) or a truth file the index cannot represent, an owed card with no index line, a card line too large for any read, a directory inside the mine (however spelled) or not empty, a directory it cannot write. `--kb` moves the bound (the suite uses it; verify does not).
 - `intake [--no-source] <material-id> <note>` — the **declaration** write path, and the mine's only mechanical gate on what comes IN. It records that something was handed over — a tree digest over every `source.*` in the material folder, how many files it covers, and a note saying how it arrived — as an append-only row in `materials/intake-ledger.tsv` (last row per id wins, so a re-declaration is an append). What it closes: the agent that writes a material also writes the cards citing it, so an **invented** material is structurally perfect — quotes match, coverage closes, seals pass — and every check downstream of a forgeable root only states the forgery more confidently. It does **not** prevent fabrication (an agent can invent a `source.md` and declare it); it takes fabrication off the *default* path and makes it visible: a silent file write becomes a command, a row, and a digest bound to bytes that had to exist. `--no-source` is the ruled exception for a material with no original to bind to — it demands the ruling in the note, binds no bytes, and is counted apart everywhere. `validate` warns `MAT-UNDECLARED` for a material with no row (**a warning, never a block** — every mine predates the ledger, and a check that reddens every project is a check nobody reads); a pre-ledger backlog is bound in place with `--anchor-existing`, one deliberate act by a person.
 - `attest <verified|failed> <round> <standard> <id...>` — the verification write path: computes each unit's digest (the one spelling of the hash rule — truth = whole file; material = `converted.md` minus its lifecycle `status:` line), appends sidecar rows (append-only, last row per id wins), and mirrors a readable line into `## Verified units`. All-or-nothing on an unresolvable id; a retracted material is refused (the material lifecycle survives v3 — every truth card that exists is attestable).
 - `seal-review <doc-id> [draft|final]` — pins a finished review round to the exact bytes it reviewed (`reviewed_digest`) and the ground its verdict rests on (`review_context_digest`: cited truths, their sources, config, schema). `validate` hard-fails a final whose bytes or context differ from its sealed review; a digest-less (v1) review reads as legacy-unbound — shown, non-blocking.
@@ -155,7 +156,7 @@ On Codex, project hooks run only in a trusted project. After init, review `/hook
 
 It decides nothing — it exists so that *"I did not look"* stops looking like *"I looked and found nothing"*, which is what a redirected `paths`, an unreadable schema, an empty `source:` and an unclosed frontmatter all used to produce, each of them next to a tick. Read it as:
 
-- **`N sealed`** — truths whose body was found verbatim in its source. This is the only N/N the tool produces, and it is the number the confirmation step is told to quote.
+- **`N sealed`** — truths whose body was found verbatim in its source. This is the only N/N the tool produces, and it is the number a report quotes as the mechanical guarantee.
 - **`N seal FAILED`** — checked and NOT found. Never folded into `sealed`. (There is no exempt bucket: every v3 card is canonical and owes a seal — `N NOT checked` appears only when a card was never checked at all.)
 - **`← N NOT checked`** — the seal never ran on them. This marker means only that, and any count above zero is worth chasing: it is the shape every silent-zero leak takes.
 - **`N gate-checked`** / **`← N NOT gate-checked`** — consecrated documents whose fidelity gate the reader could actually open, versus ones where it could not.

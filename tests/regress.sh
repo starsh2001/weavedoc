@@ -4805,6 +4805,205 @@ acct_scope_unknown_verdict_truth_never_falls_back() {
   expect_has "[LEDGER-VERDICT]"
 }
 
+# ---- readset: what verify's reading pass (truths ②) reads (0.9.0) ----
+# Over the bound the scope is SWEPT, never picked: measured on a 2,617-card mine, choosing each new
+# card's nearest cards lost a user's instruction card at rank 360, while reading the new cards against
+# every chunk of the mine found every planted conflict. These cases pin the promise the reads rest on.
+# readset_misses <dir> <index.md> <kb> — how many breaks of that promise the reads hold, counted
+# against the INDEX, not the reads (a card in no read is a break the reads alone cannot show): a card
+# outside the scope, or in an earlier scope group, sits in exactly one Mine section of each group's
+# reads, and a card of this group or a later one in none; every read of a group carries the same
+# Scope; a scope card sits in one group only; no read file is over the bound. A cold review broke the
+# first version three ways — a card dropped from every read, a Scope card dropped from a group's second
+# read, a chunk cap doubled past the bound — and it still printed 0.
+readset_misses() {
+  local over; over=$(find "$1" -name 'read-*.md' -size +"$(( $3 * 1024 ))"c | wc -l)
+  LC_ALL=C awk -v over="$over" '
+    FNR == NR { if ($0 ~ /^- t[0-9]+: /) { id = $2; sub(/:$/, "", id); all[id] = 1 }; next }
+    FNR == 1 { f++; g = $0; sub(/.*scope group /, "", g); sub(/ of.*/, "", g); G[g] = 1; fg[f] = g; sig[f] = ""; sec = "" }
+    /^## Scope$/ { sec = "s"; next }
+    /^## Mine$/ { sec = "m"; next }
+    /^- t[0-9]+: / { id = $2; sub(/:$/, "", id)
+      if (sec == "s") { sig[f] = sig[f] " " id; if ((id in gof) && gof[id] != g) twice++; gof[id] = g }
+      else if (sec == "m") n[g SUBSEP id]++ }
+    END { bad = over + twice
+      for (k = 1; k <= f; k++) { if (!(fg[k] in first)) first[fg[k]] = sig[k]; else if (first[fg[k]] != sig[k]) bad++ }
+      for (g in G) for (id in all) {
+        want = (!(id in gof) || gof[id] + 0 < g + 0) ? 1 : 0
+        if ((((g SUBSEP id) in n) ? n[g SUBSEP id] : 0) != want) bad++
+      }
+      print bad }' "$2" "$1"/read-*.md
+}
+acct_readset_whole_within_bound() {
+  # Within the bound the answer is the whole index for one reader, and nothing is written — the
+  # directory is not even made.
+  mkscale
+  vrun readset "$W.reads"
+  expect_pass
+  expect_has "readset: whole"
+  expect_has "scope 60 card(s)"
+  [ -e "$W.reads" ] && bad "readset made $W.reads for a whole read"
+  ok
+}
+acct_readset_sweep_meets_every_pair() {
+  # A whole-mine scope (mkscale's 60 cards are all unverified — a first verify): the groups go in id
+  # order and each meets the groups before it, so every pair still meets.
+  mkscale
+  vrun readset --kb 2 "$W.reads"
+  expect_pass
+  expect_has "scope 60 card(s) in"
+  local miss; miss=$(readset_misses "$W.reads" "$W/truths/index.md" 2)
+  [ "$miss" = "0" ] || bad "readset: $miss break(s) of the promise"
+  ok
+}
+acct_readset_sweep_incremental_scope() {
+  # The ordinary run: the cards verified before are the mine, the new ones the scope. Every new card
+  # meets every verified card once, and no verified card is read twice for one group.
+  mkscale
+  ( cd "$W" && "${WDRUN[@]}" attest verified 1 one-pass $(seq -f 't%03g' 1 50) >/dev/null 2>&1 ) || bad "attest failed"
+  vrun readset --kb 2 "$W.reads"
+  expect_pass
+  expect_has "scope 10 card(s) in"
+  local miss; miss=$(readset_misses "$W.reads" "$W/truths/index.md" 2)
+  [ "$miss" = "0" ] || bad "readset: $miss break(s) of the promise"
+  ok
+}
+acct_readset_groups_file_matches_the_reads() {
+  # groups.txt is what a run hands its fidelity reviewer and its attest for the group it finishes, so
+  # line k must be exactly the Scope of every read of group k, and every scope card sits on one line.
+  mkscale
+  vrun readset --kb 2 "$W.reads"
+  expect_pass
+  local off; off=$(LC_ALL=C awk '
+    function fin() { if (cur != "" && got != want[cur]) bad++; got = "" }
+    FNR == NR { want[FNR] = $0; next }
+    FNR == 1 { fin(); cur = $0; sub(/.*scope group /, "", cur); sub(/ of.*/, "", cur); sec = "" }
+    /^## Scope$/ { sec = "s"; next }
+    /^## Mine$/ { sec = "m"; next }
+    sec == "s" && /^- t[0-9]+: / { id = $2; sub(/:$/, "", id); got = (got == "" ? id : got " " id) }
+    END { fin(); print bad + 0 }' "$W.reads/groups.txt" "$W.reads"/read-*.md)
+  [ "$off" = "0" ] || bad "groups.txt: $off read(s) whose Scope is not their group's line"
+  [ "$(tr ' ' '\n' < "$W.reads/groups.txt" | grep -c .)" = "60" ] || bad "groups.txt does not name the 60 scope cards"
+  [ "$(tr ' ' '\n' < "$W.reads/groups.txt" | grep . | sort -u | wc -l | tr -d ' ')" = "60" ] || bad "groups.txt names a card twice"
+  ok
+}
+acct_readset_attesting_a_group_resumes_at_the_next() {
+  # A large run finishes one group at a time: attesting line 1 of groups.txt takes those cards out of
+  # the scope, so the next readset's group 1 is the old group 2 — a run that stops keeps what it
+  # finished and the next run reads nothing twice.
+  mkscale
+  vrun readset --kb 2 "$W.reads"
+  expect_pass
+  local g1 g2; g1=$(sed -n 1p "$W.reads/groups.txt"); g2=$(sed -n 2p "$W.reads/groups.txt")
+  { [ -n "$g1" ] && [ -n "$g2" ]; } || bad "groups.txt lacks two groups"
+  # shellcheck disable=SC2086
+  ( cd "$W" && "${WDRUN[@]}" attest verified 1 one-pass $g1 >/dev/null 2>&1 ) || bad "attest of group 1 failed"
+  vrun readset --kb 2 "$W.reads2"
+  expect_pass
+  [ "$(sed -n 1p "$W.reads2/groups.txt")" = "$g2" ] || bad "after group 1 was attested, the next group 1 is not the old group 2"
+  ok
+}
+acct_readset_named_ids_join_the_scope() {
+  # A legacy-unbound card a run re-covers by risk is not owed, so `scope` never hands it over; naming it
+  # after the directory makes it scope like an owed card (spelled either way).
+  mkscale
+  ( cd "$W" && "${WDRUN[@]}" attest verified 1 one-pass $(seq -f 't%03g' 1 60) >/dev/null 2>&1 ) || bad "attest failed"
+  vrun readset --kb 2 "$W.reads" t007 t31
+  expect_pass
+  expect_has "scope 2 card(s) in"
+  local miss; miss=$(readset_misses "$W.reads" "$W/truths/index.md" 2)
+  [ "$miss" = "0" ] || bad "readset: $miss break(s) of the promise"
+  grep -q '^- t031: ' "$W.reads/read-1.md" || bad "t31 did not join the scope as t031"
+  ok
+}
+pass_readset_nothing_in_scope() {
+  mkscale
+  ( cd "$W" && "${WDRUN[@]}" attest verified 1 one-pass $(seq -f 't%03g' 1 60) >/dev/null 2>&1 ) || bad "attest failed"
+  vrun readset "$W.reads"
+  expect_pass
+  expect_has "nothing in scope"
+}
+block_readset_named_id_not_in_index() {
+  mkscale
+  vrun readset --kb 2 "$W.reads" t999
+  expect_block "t999 — not in truths/index.md"
+}
+block_readset_reads_inside_the_mine() {
+  # A reading file under the mine root would be read as part of the mine — however the path is spelled:
+  # absolute, relative to the working directory (the mine), the root itself, under a file of it, and
+  # (where the platform makes one) through a symlink. The 8.3 short name that first let one through is
+  # spelled only by some machines' TEMP; the identity check catches what spelling misses. A path that
+  # runs through a FILE is passed relative: MSYS cannot convert such a POSIX path and hands it over
+  # raw, so `/tmp/…/t001.md/x` reached node as C:\tmp\… — another place entirely, which readset then
+  # rightly wrote to (measured, this case's first run).
+  mkscale
+  local p
+  for p in "$W/reads" reads . truths/t001.md/x; do
+    vrun readset --kb 2 "$p"
+    expect_block "is inside the mine"
+  done
+  ln -s "$W" "$W.alias" 2>/dev/null
+  if [ -L "$W.alias" ]; then vrun readset --kb 2 "$W.alias/reads"; expect_block "is inside the mine"; fi
+  [ -e "$W/reads" ] && bad "readset made a directory inside the mine"
+  ok
+}
+block_readset_reads_into_a_used_directory() {
+  # A leftover read from an earlier run would be read as part of this one; a file at the path is no
+  # directory at all.
+  mkscale
+  mkdir -p "$W.reads" && echo old > "$W.reads/read-1.md"
+  vrun readset --kb 2 "$W.reads"
+  expect_block "is not an empty directory"
+  echo x > "$W.file"
+  vrun readset --kb 2 "$W.file"
+  expect_block "is not an empty directory"
+}
+block_readset_unwritable_directory() {
+  # A directory that cannot be made (here: under a file) is one line and exit 2 — never a stack trace,
+  # and no part of a reading set left behind. Relative, for the MSYS reason in the case above.
+  mkscale
+  echo x > "$W.file"
+  vrun readset --kb 2 "../$(basename "$W").file/sub"
+  expect_block "cannot write the reads"
+  expect_hasnt "    at "
+  [ "$RC" -eq 2 ] || bad "exit $RC, want 2"
+  ok
+}
+block_readset_stale_index() {
+  # A reader handed a stale index reads claims the cards no longer make.
+  mkscale
+  sed -i 's/^claim: "자료1의 조항 1이 유효하다"$/claim: "자료1의 조항 1은 무효다"/' "$W/truths/t001.md"
+  vrun readset "$W.reads"
+  expect_block "out of sync with the truth files"
+}
+block_readset_truth_file_reindex_cannot_read() {
+  # A truth file with no frontmatter is not drift: reindex cannot index it however often it runs, so
+  # readset says what the check found instead of sending the user to reindex.
+  mkscale
+  printf '본문만 있는 파일\n' > "$W/truths/t061.md"
+  vrun readset "$W.reads"
+  expect_block "produced a record"
+  expect_hasnt "run 'weavedoc reindex' first"
+}
+block_readset_owed_card_not_in_index() {
+  # An owed card with no index line would drop out of every read in silence: t006 says it is t005, so
+  # the index carries t005 twice and t006 never.
+  mkscale
+  sed -i 's/^id: t006$/id: t005/' "$W/truths/t006.md"
+  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
+  vrun readset "$W.reads"
+  expect_block "scope owes t006 but truths/index.md has no line for it"
+}
+block_readset_card_line_larger_than_a_read() {
+  # One index line larger than the room a read leaves would push its read past the bound.
+  mkscale
+  local long; long=$(printf '가%.0s' $(seq 1 1200))
+  sed -i "s/^claim: \"자료6의 조항 4이 유효하다\"$/claim: \"$long\"/" "$W/truths/t030.md"
+  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
+  vrun readset --kb 2 "$W.reads"
+  expect_block "t030's index line is"
+}
+
 # ---- WD-CLI-002 (Phase 5 unit 11a): stable diagnostic codes + validate --json ----
 acct_json_validate_clean() {
   vrun validate --json
@@ -7233,7 +7432,6 @@ block_truth_v2_field_is_structural() {
   vrun validate
   expect_block "TRUTH-V2-FIELD"
 }
-
 # ---- schema v3 state-file write surfaces (slice 1, B2): alloc + conflict CLI, tripwires ---------
 pass_alloc_grants_monotonic_ids() {
   # The allocator is the only minting path, and numbers move one way — a deleted card's number

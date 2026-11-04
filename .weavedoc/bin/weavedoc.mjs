@@ -6,6 +6,9 @@
 //   impact <mID>      blast radius: which materials CORRECT it, which truths came out of it, which documents cite them
 //   status [--open]   each document's status + the next step (--open: every item waiting on the user, one line each)
 //   scope             what a verify round still owes — unverified materials + truths, computed
+//   readset [--kb <n>] <dir> [<tNNN>...]   what verify's reading pass reads: "whole" up to 300 KB,
+//                     else one file per read in <dir> (outside the mine) — every scope card meets
+//                     every card outside its group once; named ids join the scope
 //   intake [--no-source] <material-id> <note>   declare how a material entered: digest-bound intake row
 //   attest <verdict> <round> <standard> <id...>   record a verification: digest-bound sidecar row
 //   seal-review <doc-id> [draft|final]   pin the clean review to the reviewed bytes + context
@@ -402,6 +405,7 @@ function cmdActivate (skill) {
 // Every command validates its FULL argument list (WD-CLI-001): an extra argument or an unknown flag
 // is a typo'd intention, and a tool that ignores it does something other than what was asked.
 const USAGE = 'weavedoc [--root <dir>] — validate | pull <term> | impact <material-id> | status [--open] | scope | ' +
+  'readset [--kb <n>] <dir> [<tNNN>...] | ' +
   'intake [--no-source] <material-id> <note> | ' +
   'attest <verdict> <round> <standard> <id...> | seal-review <doc-id> [draft|final] | ' +
   'consecrate <doc-id> | conflict list|add|remove | ' +
@@ -539,6 +543,15 @@ switch (cmd) {
     const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
     const g = versionGate(mine, errln); if (g) { rc = g; break }
     rc = cmdScope(mine, outln, sjson); break
+  }
+  case 'readset': {
+    // Read-only for the mine, so it takes no lock: the files it writes go outside the mine, and the
+    // command judges its own argv (usage to stderr, exit 2).
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { cmdReadset } = await import('./lib/cmd-readset.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    rc = cmdReadset(mine, outln, errln, rest); break
   }
   case 'attest': {
     // No arity check HERE on purpose: the bash dispatch forwards attest's whole argv and lets the

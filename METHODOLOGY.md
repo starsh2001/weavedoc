@@ -37,7 +37,7 @@ No contradiction is the **goal** of refining, not a guarantee. An AI cannot see 
 
 | found | by |
 |---|---|
-| while refining | map's conflict hunt across each tag cluster |
+| while refining | verify's reading of the whole claim index |
 | when a new material arrives | the new cards compared against the standing ones |
 | while answering | an answer whose cards disagree with each other |
 | while writing | write's check-before-you-cite and review's re-hunt (the gate's A0) |
@@ -48,7 +48,7 @@ A late find is not a failure of the method; it is the method working. "Settled" 
 
 ## 3. Two workflows, one methodology
 
-**Refinement — the core.** gather brings materials in, map extracts the cards and hunts disagreements, you rule, verify cold-checks each hop, gaps records what is missing — repeated whenever materials arrive. Its goal is one state, a **settled** source: every material in and declared, every fact extracted or deliberately left out, every known contradiction ruled or deliberately put off by you, verification done to the standard you set, every gap filled or accepted, and the work committed. Each of those conditions is read off an instrument the mine already has — `census` and the intake ledger, the coverage ledger, the conflict ledger, `scope`, `gaps.md`, git — and the question can be asked of a whole mine or of one new batch of materials.
+**Refinement — the core.** gather brings materials in, map extracts the cards, verify cold-checks each hop and reads the whole claim index for disagreements, you rule on the obvious ones, gaps records what is missing — repeated whenever materials arrive. Its goal is one state, a **settled** source: every material in and declared, every fact extracted or deliberately left out, every known contradiction ruled or deliberately put off by you, verification done to the standard you set, every gap filled or accepted, and the work committed. Each of those conditions is read off an instrument the mine already has — `census` and the intake ledger, the coverage ledger, the conflict ledger, `scope`, `gaps.md`, git — and the question can be asked of a whole mine or of one new batch of materials.
 
 **Output — on top.** Everything drawn out of the source, each an optional use of it:
 
@@ -121,7 +121,7 @@ This reframes "declaring a source" as a deliberate, weighty act — a **consecra
 
 Multiple reference materials can contradict *each other*, not just a draft. This is the boundary case that decides whether the whole promise means anything — a source that holds a bare contradiction cannot be consistent with anything. WeaveDoc's stance:
 
-**8.1 Detection comes first, wherever it can happen.** Catching a source-to-source conflict outranks every quality concern — in map's hunt as materials arrive, and in a document's gate, where it runs first, is never skipped and gets the most effort. The honest limit is real — you cannot mechanically guarantee that *every* subtle semantic contradiction across an arbitrary corpus is found — so the promise is stated precisely:
+**8.1 Detection comes first, wherever it can happen.** Catching a source-to-source conflict outranks every quality concern — in verify's reading as materials arrive, and in a document's gate, where it runs first, is never skipped and gets the most effort. The honest limit is real — you cannot mechanically guarantee that *every* subtle semantic contradiction across an arbitrary corpus is found — so the promise is stated precisely:
 
 > "No *detected* contradiction is hidden — and none ships silently."
 
@@ -161,7 +161,7 @@ The gate, the conflict rules, the provenance field, the output contract and the 
 - **Target:** Claude Code and Codex terminals.
 - **Form:** one byte-identical per-step skill set in each harness discovery root (`.claude/skills/weavedoc-*`, `.agents/skills/weavedoc-*`) + a shared light runtime (`.weavedoc/`: `config.yaml`, templates, `schema`, the read protocol `READ.md`, and a dependency-free Node toolbelt `bin/weavedoc.mjs` — validate · pull · census · reindex · retag · gaps). Harness differences are runtime adapters, not workflow forks. Invoked by natural language, not slash commands.
 - **Ten skills, two workflows.** init sets up; gather · map · verify · gaps do the refinement; ask answers; plan · write · review · refine make a document.
-- **The mine serves readers outside the pipeline too.** A creative session (lyrics, fiction) cannot go through plan→write — invention can't pass the gate, by design — but it can *read* the mine. That boundary has four doors: **ask** (an answer under the output contract), **pull** (a protocol-correct lookup), the read protocol (`READ.md`, pointed to from the project's `CLAUDE.md` and `AGENTS.md`, or from another project's consumer pointer) for everything in between, and **gather** (declared results back in, gated). A misread cannot poison the mine — write-side safety is mechanical — it can only make the outside output wrong; and if that output re-enters via gather, map's conflict hunt is the backstop.
+- **The mine serves readers outside the pipeline too.** A creative session (lyrics, fiction) cannot go through plan→write — invention can't pass the gate, by design — but it can *read* the mine. That boundary has four doors: **ask** (an answer under the output contract), **pull** (a protocol-correct lookup), the read protocol (`READ.md`, pointed to from the project's `CLAUDE.md` and `AGENTS.md`, or from another project's consumer pointer) for everything in between, and **gather** (declared results back in, gated). A misread cannot poison the mine — write-side safety is mechanical — it can only make the outside output wrong; and if that output re-enters via gather, verify's reading of the claim index is the backstop.
 - **One engine, per-project knobs.** The same machinery serves a research log and a contract; a few declared settings differ: `fidelity.completeness` (is omission a violation?), `conflicts.detection` depth, `authority` (**who decides** — `strict` | `standard` | `delegated`, orthogonal to how hard the machine checks; each skill carries its row in its `## Authority` section, and a document may override in its plan). Set once, at the declaration moment.
 - **Identity vs name.** The engine is general — a refinery over any declared source. The name stays WeaveDoc: documents stand at both ends of the process — documents come in as materials, and documents are one of the outputs — and the source is what is woven between them. The tagline carries the identity ("Weave your scattered documents into a single source of truth"; in Korean, "흩어진 문서를 엮어 하나의 원천으로").
 - **The unit of work is a markdown file on disk.** Not tied to a tracker or API — a board just reads these files. Delete `.weavedoc/` and the installed harness skill roots, and the tool is gone while the documents and materials stand intact.

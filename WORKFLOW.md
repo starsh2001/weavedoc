@@ -11,7 +11,7 @@ WeaveDoc keeps **one source refined from your materials** — the mine — and d
 
 ```
 refinement — the core, repeated whenever materials arrive
-  init (once) → gather → map ⇄ your rulings · verify (cold-checks each hop) · gaps (what is missing?)
+  init (once) → gather → map → verify (cold-checks each hop, reads the index for conflicts) ⇄ your rulings · gaps (what is missing?)
 
 output — on top of the source
   ask                                   an answer from the cards (the base form)
@@ -22,7 +22,7 @@ whatever an output turns up — a contradiction, a new fact, a correction — go
 
 ### Refinement — the core
 
-The work that builds and keeps the source. gather brings materials in — converted as mirrors, classified, declared; map extracts cited cards and hunts where they contradict each other; you rule on each disagreement, one at a time; verify cold-checks each hop; gaps records what is missing so each gap is filled or accepted. It repeats as materials arrive, and its goal is one state — a **settled** source: as far as anyone currently knows, every material in and declared, every fact extracted or deliberately skipped, every known contradiction ruled (or deliberately put off by you), verification done to the standard you set, every gap decided, the work committed. A contradiction or a missing fact found later re-opens the part of the source it touches. That is normal operation, not failure. (`status` still names this work by its older label, `phase: mine-building`.)
+The work that builds and keeps the source. gather brings materials in — converted as mirrors, classified, declared; map extracts cited cards; verify cold-checks each hop and reads the whole claim index for where the cards contradict each other; you rule on the obvious conflicts, one at a time, and the machine records the rest; gaps records what is missing so each gap is filled or accepted. It repeats as materials arrive, and its goal is one state — a **settled** source: as far as anyone currently knows, every material in and declared, every fact extracted or deliberately skipped, every known contradiction ruled (or deliberately put off by you), verification done to the standard you set, every gap decided, the work committed. A contradiction or a missing fact found later re-opens the part of the source it touches. That is normal operation, not failure. (`status` still names this work by its older label, `phase: mine-building`.)
 
 Materials enter through several channels — a dropped file (`inbox/`), a **declared conversation** that gather distills (`origin: conversation`), an ask-loop answer (`user-answer`), or a finished document (`prior-doc`) — all converted, classified, and cited the same way. Whatever the channel, the user must *declare* the source; WeaveDoc never absorbs one unasked.
 
@@ -49,14 +49,14 @@ Each step is its own skill, invoked by natural language. State lives on disk (`s
 
 ## 2. The ten skills
 
-Refinement is four skills plus init; the outputs are ask and the four document steps. verify and gaps are on-demand lanes that guard the mine between steps.
+Refinement is four skills plus init; the outputs are ask and the four document steps. verify and gaps are on-demand lanes that guard the mine between steps — but skipping `verify truths` costs the cross-card conflict check: map no longer hunts across cards, so a mine refined without it meets its contradictions only when a document's gate (A0) or an answer runs into them.
 
 | Skill | Workflow · step | What it does | Out |
 |---|---|---|---|
 | `weavedoc-init` | setup · 0 | First-time setup. Captures the project's character (roles · tone · language) and the per-project knobs (fidelity·conflicts·review) so later steps run autonomously. | `.weavedoc/config.yaml`, `project.md`, workspace folders |
 | `weavedoc-gather` | refinement · 1–2 | Intake `inbox/` — or a **declared conversation** — move in (inbox is a queue; outside sources are copied) / distill, convert to readable markdown (a **mirror** — nothing added), classify (role + topics + stage), **declare** (`weavedoc intake` — a digest over the original, or the ruled `--no-source`). Also owns **material retraction** (mark `status: retracted`, never delete; map re-grounds or removes the truths it grounded). | `materials/<id>/`, `catalog.md` |
-| `weavedoc-map` | refinement · 3 | Extract truths from materials, tag and classify them — and, above all, **hunt where they contradict each other** (§4). Every value carries its author (§5). Also the entry point for **correcting** an existing truth (by re-grounding, never retyping), and the one that records a contradiction an answer found. | `truths/*.md`, `truths/coverage.md`, `truths/changelog.md`, indexes via `reindex` |
-| `weavedoc-verify` | refinement · gate on 1–3 | Cold verification of the two upstream hops — `material` (원본↔converted.md) · `truths` (converted.md↔truths) — by empty-context subagents (§3's engine); baseline pinned for the round; the human confirms the run **delta** (§5), never "정확합니까?". | material `status: verified`, `truths/verify.md` |
+| `weavedoc-map` | refinement · 3 | Extract truths from materials one material at a time, tag and classify them — the cross-card hunt is verify's (§4). Every value carries its author (§5). Also the entry point for **correcting** an existing truth (by re-grounding, never retyping), and the one that records a contradiction an answer found. | `truths/*.md`, `truths/coverage.md`, `truths/changelog.md`, indexes via `reindex` |
+| `weavedoc-verify` | refinement · gate on 1–3 | One cold pass per step — `material` (원본↔converted.md, one reviewer per material) · `truths` (each card against its quote · one reading of the whole claim index for contradictions, swept in reads above 300 KB · a judge pass that puts only obvious semantic conflicts to the user) (§4). No rounds, no lens panel, no confirmation delta (§5). | material `status: verified`, `truths/verify.md`, conflict entries |
 | `weavedoc-gaps` | refinement · coverage | Mine completeness register — declared markers, dangling references, count mismatches, peer asymmetry; every gap consciously **filled or accepted** (never a hard block). | `gaps.md` |
 | `weavedoc-ask` | output · answer | Answer a question from the cards under the output contract — every claim cited, both sides of anything still in the ledger, a blank said as a blank, unverified grounding named; hand what the answer turns up to map · gather · gaps; plant the consumer pointer in another project on request. | nothing in the mine |
 | `weavedoc-plan` | output · document 4 | Propose a structure + tone + section→material map; ask about structural gaps. | `documents/<doc-id>/plan.md` |
@@ -92,15 +92,19 @@ Cold, empty-context persona subagents run in parallel, each told "find flaws; as
 
 ## 4. Conflict handling (source-vs-source)
 
-Handled across map (detect + record), the human (rule), map again (apply), and validate (block
-shipping) — the slice-1 division of labour: meaning is judged by the AI, decisions are the
-human's, and the machine keeps the ledger and pulls the tripwire.
+Handled across verify (detect + judge), the ledger (record), the human (rule), map (apply), and
+validate (block shipping) — the slice-1 division of labour: meaning is judged by the AI, decisions
+are the human's, and the machine keeps the ledger and pulls the tripwire.
 
-1. **Detect** (`map` — the AI's judgment): extract truths and tag them; for each tag cluster,
-   compare truths and judge disagreement on the fly. Tags are the neighbourhood that keeps the
-   AI from reading everything; the "same fact?" call is made inside that neighbourhood.
-   Detection is not map's alone — write checks before it cites, review's A0 re-hunts, and an
-   answer can find two cards disagreeing (`weavedoc-ask`). Every such find comes to this same
+1. **Detect** (`verify truths` — the AI's judgment, 0.9.0): one cold reader takes the whole claim
+   index (above 300 KB one reader per `readset` read, every new card meeting every other card once)
+   and lists where the cards cannot all be taken at face value; a cold judge rules each find. Only an **obvious semantic
+   conflict** goes on to the ledger and the human; a lesser tension, a compatible pair or one fact
+   stated twice is recorded in `truths/verify.md` `## Adjudications` and reported in one line, never
+   asked. Measured on a 100 KB mine: the reading found all six known tensions for a tenth of what
+   per-tag cross-checks spent finding fewer. Detection is not verify's alone — map records a
+   disagreement it meets while extracting, write checks before it cites, review's A0 re-hunts, and
+   an answer can find two cards disagreeing (`weavedoc-ask`). Every such find comes to this same
    ledger: write and review record theirs through the CLI, and an answer, which writes nothing,
    hands its find to map. No contradiction is a goal, and a late find is the method working.
 2. **Record** (the machine's ledger): a detected disagreement becomes an entry in
@@ -132,9 +136,9 @@ The fidelity gate keeps the record faithful to the sources. This layer guards th
 
 - **Provenance on every truth** — `stated` (the source says it) / `adopted` (machine proposed, user adopted — the adoption exchange preserved in the source material) / `derived` (machine computed — must carry `derived_from` + `assumptions` for every premise no material states, and time-varying claims an `as_of` phase/date anchor). "The machine never silently picks" must hold **in the files**, not just in chat.
 - **A run log** — `truths/changelog.md`: map · verify each append their run's delta (added / edited / removed, each with its provenance tag; `superseded:` is a v2-era spelling kept readable in migrated logs).
-- **The confirmation surface is the delta, never the mine.** verify's human step must not ask "추출된 진실이 정확합니까?" over the whole truth set — unanswerable, and it hands the machine's job back. It renders the changelog since the last confirmation: **the full list** of added/superseded/changed truths — including faithfully-sourced ones, because recording can distort even direct user statements and only the user can see their words were reflected right — with the **machine-alone judgment set highlighted** (`derived` values, hardened hedges, machine-made negative propositions, and each reviewer finding the machine wanted to dismiss on semantic grounds, which waits in a Human queue for the user's ruling). An `adopted` value the user chose in a visible exchange is listed under its tag but **never re-asked** — what it was owed was proof of faithful transcription, paid in place at application time; only `strict` re-lists items after a blanket pass (0.6.13's confirmation-axis correction: a standard mine had been confirming like a strict one). Mechanical guarantees are stated ("축자 인용 존재는 validate가 N/N 확인") so the human reviews meaning, not typos; a blanket pass is recorded as a blanket, never as per-item approvals.
+- **No confirmation delta, and never "정확합니까?"** (0.9.0). verify no longer renders every added card for the user to confirm — a measured run put 112 cards in front of the user at once. What the machine decided **alone** (`derived` values, hardened hedges, machine-made negative propositions) is noticed in one line in the closing report; an `adopted` value the user chose in a visible exchange is **never re-asked** — what it was owed was proof of faithful transcription, paid in place at application time (0.6.13's confirmation-axis correction, kept). The cards themselves are checked against their quotes by verify's cold fidelity pass, and the mechanical guarantee is stated ("축자 인용 존재는 validate가 N/N 확인").
 - **The closing report carries the open items themselves.** Whatever a run leaves waiting on the human — conflicts, questions, Human-queue entries, fidelity violations, gaps — is stated in the closing message: what it is · the issue in one line · what's needed, the file path as reference after the substance, never instead of it. "questions.md를 확인하세요" alone is the same no-reviewable-surface failure moved to the handoff (ruled 2026-08-06; every skill carries the rule as "Surface, don't point"). `weavedoc status --open` prints the full list mechanically — the closing report renders that output, never a from-memory recount.
-- **Verification never moves its own baseline** — source files are pinned (size/mtime) for the round; new information enters as a correction material, machine annotations only as marked `> [note]` / `> [machine-note]` lines in converted.md.
+- **Verification never moves its own baseline** — a pass fixes the conversion, never `source.*`; new information enters as a correction material, machine annotations only as marked `> [note]` / `> [machine-note]` lines in converted.md.
 - **Adjacent record guards, same door.** `provenance: adopted` keeps a machine-originated value the user waved through traceable as machine-originated — adopted/derived truths form the priority re-verify set. Material `stage` (`plan` | `applied`) stops plan/proposal content masquerading as usage history. `questions.md` runs `open → proposed → answered`, and `answered` requires a quotable user utterance recorded with the entry — silence is never confirmation.
 
 ---
