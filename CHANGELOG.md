@@ -6,6 +6,54 @@
 
 ---
 
+## 0.10.0
+
+**판정을 반영하는 일을 모델이 손으로 하고 있었다.** 0.9.0의 verify에서는 judge가 판정한 것을 오케스트레이터(모델)가 `## Adjudications` 줄과 충돌 장부 항목으로 직접 옮겨 적었다. 큰 실행이면 줄이 수백 개라 그만큼 토큰이 들고, 기억에 기댄 형식이 줄마다 어긋날 수 있었다. 비슷한 도구 둘과 견주어 본 조사에서 빈자리도 보였다. LLM Wiki는 변경안을 한 번 만든 뒤 반영은 코드로 한다. Curio AI는 범위만 다른 값, 함께 걸리는 규칙, 추출 잘못을 따로 판정한다.
+
+**처방 ① — `weavedoc adjudicate`.** judge가 판정 파일(한 줄에 판정 하나, JSON)을 쓰면 이 명령이 반영한다.
+- record · bind · scoped · compatible · same · wrong · ruled는 `## Adjudications`에 한 줄씩, 열린 실행의 번호와 함께 들어간다. 한 쌍에는 한 실행에 judge 판정 하나만 붙는다(카드 순서와 상관없이).
+- ask는 map의 세 모양 그대로 충돌 장부 항목이 된다. 카드 둘이면 두 카드가, 카드와 카드 없는 줄이면 그 줄이 후보다. claim · 출처 · 위치 · 인용은 카드에서 그대로 가져오고, id는 할당기가 준다. 같은 실행에 `[asked]` 줄을 남겨, 다시 반영하거나 사용자가 판정해 항목을 지운 뒤에 반영해도 같은 쌍을 다시 열지 않는다.
+- 카드 없는 쪽의 인용은 카드처럼 자료와 축자로 대조한다. 키는 정해진 것뿐이다.
+- artifact의 카드 고치기와 same의 corroborated_by(카드마다 더할 자료)는 map이 할 일로 목록을 낸다.
+- 한 줄이라도 잘못이면 아무것도 쓰지 않는다. 빈 판정 파일도 거부하고, `--findings`를 주면 판정 수가 발견 수와 같아야 한다.
+- 절은 공용 스캐너로 찾고, 넣은 줄이 그 절 안에 드는지 다시 읽어 확인한 뒤에 쓴다. 줄끝은 원래 파일을 따른다.
+- 판정별 개수(깔때기)를 찍는다. verify 보고의 Result가 실행 동안의 깔때기를 합쳐 시작한다.
+- 열린 실행(`truths/verify.md`가 `in-progress`) 안에서만 쓴다. strict에서는 사용자가 판정마다 고른 뒤, 그 말(`said`)을 붙여 반영한다.
+
+**처방 ② — 판정 말 셋.** Curio에서 배운 것이다.
+- `bind` — 둘 다 적용되는 규칙이나 한도(기한과 더 이른 기한, 상한과 더 낮은 상한)다. 더 엄한 쪽을 줄에 `(tighter: tNNN)`로 적고, 출력은 그 값을 쓴다.
+- `scoped` — 둘 다 참이되 범위(기수 · 날짜 · 판 · 대상)가 달라서, 한쪽 범위로 읽으면 오해가 생기는 쌍이다. 바뀐 계획, 판마다 다른 값이 여기에 든다.
+- `artifact` — 카드가 자기 인용을 잘못 옮겨서 생긴 가짜 충돌이다. 줄을 남기지 않고 카드를 고친다. 고친 카드는 attest에서 빼고 다시 읽는다(나눠 읽는 실행이면 뒤의 무리가, 아니면 다음 실행이).
+- `compatible`은 좁혔다. 함께 참이고 범위도 같은 경우(세부를 더할 뿐, 세분화가 다를 뿐)만 남는다.
+
+**처방 ③ — 출력 계약.**
+- 4번에 "카드는 자기 범위에만 답한다"를 더했다. 질문이나 문서가 기수 · 날짜 · 판을 정하면, `as_of`나 `[scoped]` 줄이 다른 범위에 둔 카드는 답이 아니다. 그 범위에 대해 원천이 가진 것을 말하거나, 없다고 말한다. 범위를 정하지 않았으면 두 쪽을 각자의 범위와 함께 내고, 대체 관계가 적혀 있으면 현재 쪽을 먼저 낸다.
+- 5번에 `[bind]`를 더했다. 그 카드를 쓰는 출력은 더 엄한 규칙을 함께 밝힌다.
+- ask · write · READ.md가 `[bind]` · `[scoped]` 줄도 읽는다.
+
+**런타임.** `readset`이 id를 정규화할 때 core의 `canonId`를 쓴다(따로 두었던 parseInt 판을 뺐다).
+
+**회귀 케이스 열셋 — `adjudicate`.**
+- `acct_adjudicate_writes_the_run_lines` — 줄이 되는 판정 여덟 가지(ruled 포함)를 줄 그대로 고정한다. 실행 번호, `(tighter: …)`의 자리, 카드 없는 쪽의 `mNNN §위치`, 사용자의 말까지 본다. artifact는 줄을 쓰지 않고, same은 카드마다 더할 자료를 대며, 줄은 `## Adjudications` 안에 들고, 그 뒤에도 validate가 통과한다.
+- `acct_adjudicate_run_again_adds_nothing` — 같은 파일을 다시 돌려도 verify.md가 바뀌지 않는다.
+- `acct_adjudicate_ask_opens_an_entry_from_the_cards` — 두 후보의 claim · 출처 · 위치 · 인용, 할당기의 다음 번호, `[asked]` 줄, validate가 열린 충돌 하나만 내는 것을 보고, 다시 돌려도 항목이 늘지 않는 것을 본다.
+- `acct_adjudicate_ruled_ask_is_never_reopened` — ask → 판정으로 항목 삭제 → ruled 반영 → 같은 판정 파일을 다시 반영해도 새 항목이 열리지 않는다.
+- `acct_adjudicate_card_against_line_ask_shape` — 카드와 카드 없는 줄의 ask에서 카드는 대상이고 후보는 그 줄 하나다.
+- `acct_adjudicate_finds_the_section_the_scanner_finds` — 주석 안의 제목을 건너뛰고 진짜 절에 쓴다(scope가 Verified units의 줄로 읽지 않는다).
+- `block_adjudicate_outside_an_open_run` · `block_adjudicate_one_bad_line_writes_nothing` · `block_adjudicate_bind_names_its_tighter` · `block_adjudicate_uncarded_quote_must_be_verbatim` · `block_adjudicate_one_verdict_per_pair_per_run` · `block_adjudicate_verdicts_short_of_findings` · `block_adjudicate_unknown_key` — 열린 실행 밖, 없는 카드, tighter 없는 bind, 자료에 없는 인용, 한 쌍에 엇갈린 두 판정, 발견보다 적은 판정과 빈 파일, 모르는 키를 거부하고 아무것도 쓰지 않는다.
+
+**콜드 검토.** 이 변경을 만들지 않은 리뷰어 하나가 diff를 읽고, 저장소 밖 scratch 원천에서 `adjudicate`를 돌리고 런타임 사본에 결함을 넣어 보며 검토했다. blocking 1, should-fix 12, minor 8이 나왔고 모두 고쳤다.
+- **blocking — 판정한 충돌이 다시 열림:** 판정 루프 뒤에 같은 판정 파일을 다시 반영하면, 지워진 항목 대신 같은 쌍이 새 번호로 열렸다. `[asked]` 줄로 고쳤다.
+- **should-fix의 큰 것:** 이전 실행의 줄이나 접두어가 같은 줄을 "이미 있음"으로 센 것, 카드 없는 쪽을 보지 않은 ask 중복 판단, map의 모양과 다른 후보(카드가 후보에 또 듦), 자료와 대조하지 않은 인용, 절을 자기 규칙으로 찾아 다른 절에 쓰던 것, judge에게 알리지 않은 입력 조건, strict 분기, 깔때기와 빈 파일, 범위를 정하지 않은 질문, 줄 모양과 장부 항목을 다 보지 않던 회귀 케이스 둘.
+- **minor:** 같은 카드 두 번, 위치 안의 구분자, 따옴표가 든 사용자 말, same의 작업 지시, 한 쌍의 줄 둘, CRLF 파일의 줄끝, WORKFLOW, 나눠 읽는 실행의 artifact, ruled를 돌려보내는 법, 이 검증 문단.
+
+**Known issues(이 릴리스가 새로 남기는 것만).**
+- 출력 계약 4번의 새 문장은 review 게이트가 검사하지 않는다. 3~6번처럼 쓰는 쪽을 묶는 규칙이다.
+
+**검증.** 회귀 **702/702 PASS**(Windows 네이티브와 Linux 컨테이너, 둘 다 -j6), doccheck 통과, 공개 범위 파일 125개의 릴리스 내용 검사 0건. CRLF로 된 verify.md에 반영해도 모든 줄이 CRLF로 남는 것을 따로 확인했다. golden은 `version.txt`(버전 행과 fingerprint 행)만 움직였다.
+
+판정 말이 늘고, 출력 계약에 문장이 더해지고, 런타임 명령이 하나 늘어 minor다. 원천 이행은 없다. fingerprint는 `b84629f83e85` → `05dfe921352f`로 이동했다.
+
 ## 0.9.0
 
 **verify가 쓰는 토큰에 비해 찾는 것이 적었다.** 실사용 원천 한 곳(자료 13건, 텍스트 100KB)이 나흘 동안 output 1,269만 토큰을 썼고, 그 95%가 verify 세션 하나였다. cold 에이전트 158개 가운데 121개가 재검·증명 라운드였고, 고친 것은 대부분 summary 문구와 tag였다. 사용자에게는 58번을 물었는데, 의미상 충돌을 물은 것은 하나였다. 같은 원천에 일반 질문을 한 번 던지자(output 3.2만) 말과 서류가 어긋나는 곳 넷이 바로 나왔는데, 그 넷 가운데 충돌 장부에 오른 것은 없었다. 오너: "인풋에 비해 너무 번거로운 과정이 많아서 토큰만 어마어마하게 소모되고, 진척이 크게 없어", "사용자한테 물어보는게 너무 많다".

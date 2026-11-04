@@ -22,6 +22,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { cmdReindex } from './cmd-reindex.mjs'
+import { canonId } from './core.mjs'
 import { cmdScope } from './cmd-scope.mjs'
 import { fwd, join } from './mine.mjs'
 
@@ -31,7 +32,7 @@ const COMMON = 0.08    // a feature carried by more than 8% of cards ties everyt
 const MARGIN = 512     // a read file's header lines
 const USAGE = 'usage: weavedoc readset [--kb <n>] <dir> [<tNNN>...]'
 
-const canon = id => `t${String(parseInt(id.slice(1), 10)).padStart(3, '0')}`
+const canon = id => canonId(id) ?? id
 const kb = b => `${Math.ceil(b / 1024)} KB`
 
 // One index line, as reindex writes it: "- tNNN: <claim> [<source>] — [<tags>] ··<labels>". The

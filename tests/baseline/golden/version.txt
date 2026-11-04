@@ -1,4 +1,4 @@
-0.9.0
-fingerprint: b84629f83e85  (bin+schema — compare this, not just the version)
+0.10.0
+fingerprint: 05dfe921352f  (bin+schema — compare this, not just the version)
 schema: 3 (v3-only; a v2 mine migrates via the pinned v0.6.14 bridge, a v1 mine via the v0.5.21 bridge first)
 capabilities: root-override

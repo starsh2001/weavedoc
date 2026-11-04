@@ -9,6 +9,8 @@
 //   readset [--kb <n>] <dir> [<tNNN>...]   what verify's reading pass reads: "whole" up to 300 KB,
 //                     else one file per read in <dir> (outside the mine) — every scope card meets
 //                     every card outside its group once; named ids join the scope
+//   adjudicate <verdicts.jsonl> [--findings <file>]   apply verify's judge verdicts: ## Adjudications
+//                     lines, ledger entries for asks, the card work left to map — all or nothing
 //   intake [--no-source] <material-id> <note>   declare how a material entered: digest-bound intake row
 //   attest <verdict> <round> <standard> <id...>   record a verification: digest-bound sidecar row
 //   seal-review <doc-id> [draft|final]   pin the clean review to the reviewed bytes + context
@@ -405,7 +407,7 @@ function cmdActivate (skill) {
 // Every command validates its FULL argument list (WD-CLI-001): an extra argument or an unknown flag
 // is a typo'd intention, and a tool that ignores it does something other than what was asked.
 const USAGE = 'weavedoc [--root <dir>] — validate | pull <term> | impact <material-id> | status [--open] | scope | ' +
-  'readset [--kb <n>] <dir> [<tNNN>...] | ' +
+  'readset [--kb <n>] <dir> [<tNNN>...] | adjudicate <verdicts.jsonl> [--findings <file>] | ' +
   'intake [--no-source] <material-id> <note> | ' +
   'attest <verdict> <round> <standard> <id...> | seal-review <doc-id> [draft|final] | ' +
   'consecrate <doc-id> | conflict list|add|remove | ' +
@@ -446,6 +448,7 @@ const rest = argv.slice(1)
 // second checkout of a shared drive, is outside any lock this CLI can take — FORMATS carries that.
 const MUTATES = {
   attest: () => true,
+  adjudicate: () => true,
   intake: () => true,
   alloc: () => true,
   conflict: a => a[0] === 'add' || a[0] === 'remove',
@@ -561,6 +564,14 @@ switch (cmd) {
     const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
     const g = versionGate(mine, errln); if (g) { rc = g; break }
     rc = cmdAttest(mine, outln, rest); break
+  }
+  case 'adjudicate': {
+    // attest's shape: the command judges its own argv, and its refusals go to stdout with its receipts.
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { cmdAdjudicate } = await import('./lib/cmd-adjudicate.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    rc = cmdAdjudicate(mine, outln, rest); break
   }
   case 'intake': {
     // attest's shape: the whole argv goes to the command, which judges it and prints its usage line

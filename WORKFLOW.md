@@ -99,9 +99,11 @@ are the human's, and the machine keeps the ledger and pulls the tripwire.
 1. **Detect** (`verify truths` — the AI's judgment, 0.9.0): one cold reader takes the whole claim
    index (above 300 KB one reader per `readset` read, every new card meeting every other card once)
    and lists where the cards cannot all be taken at face value; a cold judge rules each find. Only an **obvious semantic
-   conflict** goes on to the ledger and the human; a lesser tension, a compatible pair or one fact
-   stated twice is recorded in `truths/verify.md` `## Adjudications` and reported in one line, never
-   asked. Measured on a 100 KB mine: the reading found all six known tensions for a tenth of what
+   conflict** goes on to the ledger and the human; a lesser tension, two rules that both bind (the
+   tighter named), two values true in different scopes, a compatible pair or one fact stated twice
+   is recorded in `truths/verify.md` `## Adjudications` and reported in one line, never asked, and a
+   card that misstated its own quote is corrected instead. `weavedoc adjudicate` writes all of it
+   from the judge's verdict file (0.10.0). Measured on a 100 KB mine: the reading found all six known tensions for a tenth of what
    per-tag cross-checks spent finding fewer. Detection is not verify's alone — map records a
    disagreement it meets while extracting, write checks before it cites, review's A0 re-hunts, and
    an answer can find two cards disagreeing (`weavedoc-ask`). Every such find comes to this same

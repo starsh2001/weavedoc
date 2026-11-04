@@ -32,7 +32,7 @@ The agent that produced the work must not grade it: every pass is a cold subagen
 
 > **Thin context.** Don't read the index, the materials or the cards into this session to check them yourself — the passes do that. You read the findings files and the cards a finding cites.
 
-> **Write-scope.** Material mode writes only `materials/<id>/converted.md` (fixes) and material frontmatter. Truths mode writes `truths/*.md` — card corrections through map's correction path, `truths/verify.md` (state and adjudications), `truths/changelog.md` (edits this skill made) — and `.weavedoc-state/conflicts.json` only through `conflict add`. Neither mode touches `documents/`.
+> **Write-scope.** Material mode writes only `materials/<id>/converted.md` (fixes) and material frontmatter. Truths mode writes `truths/*.md` — card corrections through map's correction path, `truths/verify.md` (state and adjudications), `truths/changelog.md` (edits this skill made) — and `.weavedoc-state/conflicts.json` only through `adjudicate` (an `ask`) or `conflict add`. Neither mode touches `documents/`.
 
 > **The work's owner is the skill, not the session.** When a run spawns work another skill owns — a ruling mid-verify that needs a material (gather), a card correction (map), a document edit (write) — invoke that skill before doing the work; never imitate its output shape from memory. Imitation carries the visible conventions and drops the invisible duties. Measured (a real run): a verify walkthrough produced 8 materials and 23 cards inline with gather/map never loaded — all seven of the round's blocking findings clustered in that unloaded work, while the loaded skill's own procedure ran clean. Rule distance, not context volume, corrodes.
 
@@ -46,7 +46,7 @@ Read `authority` from `.weavedoc/config.yaml`: `strict` | `standard` | `delegate
 
 **This skill's rows — two decision points.**
 
-*The judge* (truths ③). `strict` — the judge decides nothing: every finding reaches the user through the decision loop, its verdict shown as the recommendation. `standard` — the judge's verdict stands: only `ask` reaches the user; `record`, `compatible`, `same` and `wrong` are recorded and reported one line each. `delegated` — as `standard`, and the report gives the records as a count with the file reference.
+*The judge* (truths ③). `strict` — the judge decides nothing: every finding reaches the user through the decision loop, its verdict shown as the recommendation, before anything is applied; the verdict file then carries the verdict the user chose for each finding, with their words in `"said"`, and only that file goes to `adjudicate`. `standard` — the judge's verdict stands: only `ask` reaches the user; `record`, `bind`, `scoped`, `compatible`, `same` and `wrong` are recorded and reported one line each, and an `artifact` is corrected. `delegated` — as `standard`, and the report gives the records as a count with the file reference.
 
 *Fixes* (material step 3, truths ①). `strict` — every fix is applied and also listed for the user's look in the report. `standard` and `delegated` — applied and logged; the report gives the count.
 
@@ -127,13 +127,18 @@ One cold judge gets the findings file and may open the cited card files and, for
 
 - **ask** — an obvious semantic conflict: the sides cannot both stand as stated, or a plan plainly breaks a rule, **and** it changes what would be written or decided. Strict — this is the only verdict that reaches the user.
 - **record** — a real tension that is not an obvious contradiction: hearsay or a hedge against a document, a plan that may not fit a scope, an identity the sources cannot settle.
-- **compatible** — both can be true: different scope, time, version or granularity, or one only adds detail.
+- **bind** — two rules or limits that apply to the same thing at once without contradicting — a deadline and an earlier deadline, a cap and a lower cap: both hold and the tighter governs. The verdict names the tighter card, because that is what a writer must use.
+- **scoped** — both are true, each in its own scope — a different phase, date, version, variant or population — and one would mislead if read as the other's: a value that changed between phases, a plan the mine later replaced. The issue says each side's scope, and which replaced which when the mine says so.
+- **compatible** — both can be true together: one only adds detail, a different granularity, or no shared claim once read closely.
 - **same** — one fact stated twice.
+- **artifact** — the finding stands only because a card misstates its own quote (a dropped qualifier, a wrong value or date): the fix is the card, not a line.
 - **wrong** — the finding misreads the cards.
 
-Apply each verdict as it lands:
-- **ask** → a ledger entry through the CLI (`conflict add`, in map's shapes: two cards → targets both ids, candidates carry both claims; a card against an uncarded line → targets the card, the line is the candidate with its source, location and quote; two uncarded lines → targets `[]`). Then lay the entries before the user one at a time by invoking **weavedoc-map** for the rulings (its step 5). A ruling that leaves both cards as they were — keep the current value, a split that edits neither — is written to `## Adjudications` as `- [ruled] tA ↔ tB — <the ruling in words> (YYYY-MM-DD, run <run>) (사용자: "<their words>")`, so the next reading does not ask it again. These are the only questions this skill asks.
-- **record · compatible · same · wrong** → one line each in `## Adjudications`: `- [record] t056 ↔ t007 — <the issue in words> (YYYY-MM-DD, run <run>)`; a side that is an uncarded line is written `mNNN §<location>`. The run number is what lets a resumed run hand this round's lines over as already raised. A `same` also appends the other card's material to `corroborated_by` through weavedoc-map. **None of these is put to the user**; the report lists the records, one line each.
+The judge writes its verdicts to a file, one JSON object per finding, in the findings' order — `{"verdict": "…", "cards": ["tNNN", …], "issue": "<one sentence in the mine's language>"}`, plus `"lines": [{"material": "mNNN", "location": "…", "quote": "<verbatim>"}]` for a side no card holds, `"tighter"` on a bind and `"fix"` (the card to correct) on an artifact. Those keys and no others; every verdict but an artifact has two or more distinct sides; `tighter` and `fix` are among the verdict's own cards; a line's quote is verbatim in that material. The session applies the file with `node "${WEAVEDOC_ROOT:+$WEAVEDOC_ROOT/}.weavedoc/bin/weavedoc.mjs" adjudicate <file> --findings <the findings file the judge read>`; when it refuses, the judge rewrites the lines it names and the file is applied again. Never hand-write these lines or entries: the command builds each ledger entry from the cards' own claims and quotes in map's three shapes and keeps an `[asked]` line for it, writes every other verdict as a line carrying this run's number in `## Adjudications` (`- [record] t056 ↔ t007 — <the issue> (YYYY-MM-DD, run <run>)`, an uncarded side spelled `mNNN §<location>`, a bind's `(tighter: tNNN)` between the issue and the date), takes one verdict per pair per run, refuses the whole file on one bad line, skips what an earlier application already wrote — an asked or ruled pair is never opened again — and prints the funnel, the count per verdict. The report sums the funnels of the run's applications. Then:
+- **ask** → the entries it opened go before the user one at a time through **weavedoc-map** (its step 5). A ruling that leaves both cards as they were — keep the current value, a split that edits neither — goes back through `adjudicate` in a new one-line file: `{"verdict": "ruled", "cards": <the entry's targets>, "lines": <its uncarded sides, if any>, "issue": "<the ruling in words>", "said": "<the user's words>"}`, so the next reading does not ask it again. These are the only questions this skill asks.
+- **artifact** → correct the card through weavedoc-map's correction path, and leave it out of this attest: its corrected claim has not been read against the mine yet — a later group of a swept run reads it, otherwise the next run.
+- **same** → each card's `corroborated_by` takes the other's material, through weavedoc-map.
+- **record · bind · scoped · compatible · wrong** → nothing more. **None of these is put to the user**; the report lists the records, binds and scoped pairs, one line each.
 
 ### A swept run — one group at a time
 
@@ -142,12 +147,12 @@ When ② sweeps, the run does not take ①–③ once over the whole scope. It f
 1. **Group** — `readset` into a new temporary directory; line 1 of its `groups.txt` is the group to finish now (for the first group, the floor's run already says it).
 2. **Fidelity** — ① over those cards, corrections applied as above.
 3. **Reading** — `readset` again, into another new directory (①'s edits change the index), and one cold reader per read of its **group 1**; the other groups' reads are left unread.
-4. **Judge** — ③ over those reads' findings, each verdict applied as it lands.
-5. **Attest** — `attest verified <run> one-pass` the ids on line 1 of that `groups.txt`, and every card this group's work edited. They leave the scope, so the next `readset`'s group 1 is the next group.
+4. **Judge** — ③ over those reads' findings, the verdicts applied through `adjudicate`.
+5. **Attest** — `attest verified <run> one-pass` the ids on line 1 of that `groups.txt`, and every card this group's work edited, except a card corrected under `artifact` (③). They leave the scope, so the next `readset`'s group 1 is the next group.
 
 Repeat until `readset` answers `nothing in scope`, then close. The run may stop after any group — at the end of a session, at a budget the user named, or when a read has failed twice (its reader failed and a fresh one failed again). The next run resumes the same round at the first group still owed; finished groups are attested and are never read again. The opening report gives the groups and reads the floor's `readset` counted; the report gives one line per finished group.
 
-**Close.** `attest verified <run> one-pass <t-ids…>` for the scope's cards and every card this run edited (attest mirrors the `## Verified units` line) — a swept run has already attested group by group — then `status: passed` and `verified_at:` today. A swept run that stopped before its last group keeps `status: in-progress`; the cards still owed are named in the report's Open.
+**Close.** `attest verified <run> one-pass <t-ids…>` for the scope's cards and every card this run edited, except a card corrected under `artifact` (attest mirrors the `## Verified units` line) — a swept run has already attested group by group — then `status: passed` and `verified_at:` today. A swept run that stopped before its last group keeps `status: in-progress`; the cards still owed are named in the report's Open.
 
 ## State & status
 
@@ -158,9 +163,10 @@ Repeat until `readset` answers `nothing in scope`, then close. The run may stop 
 - **No confirmation delta.** The run no longer renders every added card for the user to confirm (owner, 2026-11-03). What the machine decided alone — a `derived` value, a hedge it hardened, a negative proposition it formed — is listed in the report under **Your turn** as a one-line notice, not a question; a value the user chose in a visible exchange (`adopted`) is never re-asked — what it was owed was paid in place when it was applied.
 
 ## Report
-Open and close this run with the **step report** — the fixed shape in `.weavedoc/FORMATS.md` ("The step report"): the `## [weavedoc-verify material]` / `## [weavedoc-verify truths] starting` heading and 2–4 sentences, then the `## … done — …` heading carrying `### Result` · `### Open` · `### Your turn` · `### Next`, in that order, none omitted, each slot laid out per "Layout" there — one bullet per item, after a one-line lead when there are three or more. `Next` is the section below. What this skill puts in the two middle slots:
+Open and close this run with the **step report** — the fixed shape in `.weavedoc/FORMATS.md` ("The step report"): the `## [weavedoc-verify material]` / `## [weavedoc-verify truths] starting` heading and 2–4 sentences, then the `## … done — …` heading carrying `### Result` · `### Open` · `### Your turn` · `### Next`, in that order, none omitted, each slot laid out per "Layout" there — one bullet per item, after a one-line lead when there are three or more. `Next` is the section below. What this skill puts in the slots:
+- **Result** — opens with the funnel: the run's findings and the count per verdict, summed over the run's `adjudicate` applications, so the user sees at a glance what the reading found and where each finding went.
 - **Open** — units the run did not reach (`scope` owes the list — for a swept run that stopped, the groups not yet finished, with how many reads they still take), uncertain spans marked in materials.
-- **Your turn** — every `ask` entry (rendered through the decision loop), the `record` lines in one line each, and the machine-alone notices. Nothing else.
+- **Your turn** — every `ask` entry (rendered through the decision loop), the `record`, `bind` and `scoped` lines in one line each, and the machine-alone notices. Nothing else.
 
 ## Next
 - After **material verify** → **map** extracts truths from what passed.

@@ -5004,6 +5004,190 @@ block_readset_card_line_larger_than_a_read() {
   expect_block "t030's index line is"
 }
 
+# ---- adjudicate: verify's judge verdicts, written by the machine (0.10.0) ----
+# The judge decides; the command writes what it decided — a line per pair in `## Adjudications`
+# carrying the run, a ledger entry per ask built from the cards in map's shapes, the card work left
+# to map — so the session no longer hand-copies hundreds of lines in a shape it remembers. A cold
+# review (0.10.0) broke the first version eleven ways; the cases below pin what it found.
+adj_open() { # mkscale + an open run 3, the state the judge works in
+  mkscale
+  sed -i 's/^status: passed$/status: in-progress/; s/^round: 1$/round: 3/' "$W/truths/verify.md"
+}
+acct_adjudicate_writes_the_run_lines() {
+  adj_open
+  cat > "$W.verdicts.jsonl" <<'EOF'
+{"verdict": "record", "cards": ["t001", "t002"], "issue": "조항 1과 조항 2의 효력 범위가 맞서는지 자료가 정하지 않는다"}
+{"verdict": "bind", "cards": ["t003", "t004"], "issue": "두 기한이 함께 걸린다", "tighter": "t4"}
+{"verdict": "scoped", "cards": ["t005", "t006"], "issue": "판이 다른 두 값"}
+{"verdict": "compatible", "cards": ["t007", "t008"], "issue": "한쪽이 세부를 더할 뿐이다"}
+{"verdict": "same", "cards": ["t009", "t018"], "issue": "같은 사실을 두 번 적었다"}
+{"verdict": "wrong", "cards": ["t010", "t011"], "issue": "읽은 쪽이 카드를 잘못 읽었다"}
+{"verdict": "record", "cards": ["t002"], "lines": [{"material": "m001", "location": "제1조", "quote": "제1조 자료1의 조항 1은 유효하다."}], "issue": "카드에 없는 줄과 맞선다"}
+{"verdict": "artifact", "cards": ["t012", "t013"], "fix": "t012", "issue": "t012가 인용의 단서를 빠뜨렸다"}
+{"verdict": "ruled", "cards": ["t014", "t015"], "issue": "현재값을 유지한다", "said": "지금 값 그대로"}
+EOF
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_pass
+  expect_has "adjudicate: 9 verdict(s) — ask 0 · record 2 · bind 1 · scoped 1 · compatible 1 · same 1 · wrong 1 · artifact 1 · ruled 1"
+  expect_has "8 line(s) written for run 3"
+  expect_has "correct through weavedoc-map (artifact): t012"
+  expect_has "corroborate through weavedoc-map (same): t009 ← m002"
+  expect_has "corroborate through weavedoc-map (same): t018 ← m001"
+  local d l; d=$(date +%F)
+  while IFS= read -r l; do
+    grep -qxF -- "$l" "$W/truths/verify.md" || bad "line not written as specified: $l"
+  done <<EOF
+- [record] t001 ↔ t002 — 조항 1과 조항 2의 효력 범위가 맞서는지 자료가 정하지 않는다 ($d, run 3)
+- [bind] t003 ↔ t004 — 두 기한이 함께 걸린다 (tighter: t004) ($d, run 3)
+- [scoped] t005 ↔ t006 — 판이 다른 두 값 ($d, run 3)
+- [compatible] t007 ↔ t008 — 한쪽이 세부를 더할 뿐이다 ($d, run 3)
+- [same] t009 ↔ t018 — 같은 사실을 두 번 적었다 ($d, run 3)
+- [wrong] t010 ↔ t011 — 읽은 쪽이 카드를 잘못 읽었다 ($d, run 3)
+- [record] t002 ↔ m001 §제1조 — 카드에 없는 줄과 맞선다 ($d, run 3)
+- [ruled] t014 ↔ t015 — 현재값을 유지한다 ($d, run 3) (사용자: "지금 값 그대로")
+EOF
+  grep -q '^- \[artifact\]' "$W/truths/verify.md" && bad "an artifact wrote a line — its fix is the card"
+  awk '/^## Adjudications$/{a=1; next} /^## /{a=0} a && /^- \[/{n++} END{exit !(n==8)}' "$W/truths/verify.md" || bad "the 8 lines are not inside ## Adjudications"
+  vrun validate
+  expect_pass
+}
+acct_adjudicate_run_again_adds_nothing() {
+  # A stopped run is applied again: what already landed is skipped, so nothing doubles.
+  adj_open
+  printf '%s\n' '{"verdict": "scoped", "cards": ["t005", "t006"], "issue": "판이 다른 두 값"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  local before; before=$(sha256sum "$W/truths/verify.md" | cut -d' ' -f1)
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_pass
+  expect_has "0 line(s) written for run 3, 1 already there"
+  [ "$(sha256sum "$W/truths/verify.md" | cut -d' ' -f1)" = "$before" ] || bad "the second run changed verify.md"
+  ok
+}
+acct_adjudicate_ask_opens_an_entry_from_the_cards() {
+  # Two cards → both are the candidates, each with its own claim, source, location and quote; the id
+  # comes from the allocator, the run keeps an [asked] line, and the mine still validates but for the
+  # open conflict itself.
+  adj_open
+  printf '%s\n' '{"verdict": "ask", "cards": ["t001", "t009"], "issue": "두 조항이 함께 설 수 없다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_pass
+  expect_has "conflicts: c001 opened"
+  local c="$W/.weavedoc-state/conflicts.json"
+  grep -qF '"targets": [' "$c" && grep -qF '"t001",' "$c" && grep -qF '"t009"' "$c" || bad "c001 does not target t001 and t009"
+  grep -qF '"claim": "자료1의 조항 1이 유효하다"' "$c" && grep -qF '"claim": "자료1의 조항 2이 유효하다"' "$c" || bad "a candidate's claim is not its card's"
+  grep -qF '"quote": "제1조 자료1의 조항 1은 유효하다."' "$c" && grep -qF '"location": "제2조"' "$c" || bad "a candidate lacks its card's quote or location"
+  grep -qF '"conflict": 2' "$W/.weavedoc-state/id-sequences.json" || bad "the allocator was not advanced"
+  grep -qF -- "- [asked] t001 ↔ t009 — 두 조항이 함께 설 수 없다 (entry: c001) ($(date +%F), run 3)" "$W/truths/verify.md" || bad "no [asked] line for the run"
+  vrun validate
+  expect_has "CONFLICT-OPEN"
+  expect_has "1 problem(s)"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_has "conflicts: none opened"
+  [ "$(grep -c '"id": "c' "$c")" = "1" ] || bad "a second application opened a second entry"
+  ok
+}
+acct_adjudicate_ruled_ask_is_never_reopened() {
+  # The decision loop removes the entry it rules; applying the judge's file again afterwards must not
+  # put the same pair to the user a second time (cold review 0.10.0, B1).
+  adj_open
+  printf '%s\n' '{"verdict": "ask", "cards": ["t001", "t009"], "issue": "두 조항이 함께 설 수 없다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  ( cd "$W" && "${WDRUN[@]}" conflict remove c001 >/dev/null 2>&1 ) || bad "conflict remove failed"
+  printf '%s\n' '{"verdict": "ruled", "cards": ["t001", "t009"], "issue": "현재값을 유지한다", "said": "지금 값 그대로"}' > "$W.ruled.jsonl"
+  vrun adjudicate "$W.ruled.jsonl"
+  expect_pass
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_pass
+  expect_has "conflicts: none opened"
+  vrun conflict list
+  expect_has "no open conflicts"
+}
+acct_adjudicate_card_against_line_ask_shape() {
+  # map's second shape: the card is the target and the uncarded line its candidate — never the card
+  # twice (once as the current value, once as a candidate).
+  adj_open
+  printf '%s\n' '{"verdict": "ask", "cards": ["t017"], "lines": [{"material": "m002", "location": "제1조", "quote": "제1조 자료2의 조항 1은 유효하다."}], "issue": "카드와 자료가 맞선다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_pass
+  local c="$W/.weavedoc-state/conflicts.json"
+  grep -qF '"t017"' "$c" || bad "the card is not the target"
+  [ "$(grep -c '"claim":' "$c")" = "1" ] || bad "the card was put among the candidates"
+  grep -qF '"source": "m002"' "$c" || bad "the line is not the candidate"
+  ok
+}
+acct_adjudicate_finds_the_section_the_scanner_finds() {
+  # A heading inside an HTML comment is not a heading: the lines go to the real section, never into
+  # Verified units, where scope would read them as unverified ledger rows.
+  adj_open
+  sed -i 's/^## Verified units$/## Verified units\n\n<!--\n## Adjudications\n-->/' "$W/truths/verify.md"
+  printf '%s\n' '{"verdict": "record", "cards": ["t001", "t002"], "issue": "맞선다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_pass
+  # only lines after the LAST "## Adjudications" count — the commented heading comes first
+  awk '/^## Adjudications$/{a=1; n=0; next} /^## /{a=0} a && /^- \[record\] t001/{n++} END{exit !(n==1)}' "$W/truths/verify.md" || bad "the line did not land in the real section"
+  vrun scope
+  expect_hasnt "name units but end in no"
+}
+block_adjudicate_outside_an_open_run() {
+  # The lines carry the run that judged them; there is none to carry when no run is open.
+  mkscale
+  printf '%s\n' '{"verdict": "record", "cards": ["t001", "t002"], "issue": "맞선다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_block "is not an open run"
+}
+block_adjudicate_one_bad_line_writes_nothing() {
+  # All or nothing: a verdict naming a card that does not exist stops the whole file.
+  adj_open
+  printf '%s\n' '{"verdict": "record", "cards": ["t001", "t002"], "issue": "맞선다"}' \
+    '{"verdict": "record", "cards": ["t001", "t999"], "issue": "없는 카드"}' > "$W.verdicts.jsonl"
+  local before; before=$(sha256sum "$W/truths/verify.md" | cut -d' ' -f1)
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_block "t999 — no such card"
+  [ "$(sha256sum "$W/truths/verify.md" | cut -d' ' -f1)" = "$before" ] || bad "a refused file still wrote a line"
+  ok
+}
+block_adjudicate_bind_names_its_tighter() {
+  # A bind's whole use downstream is the limit that governs; a bind without it is not a bind.
+  adj_open
+  printf '%s\n' '{"verdict": "bind", "cards": ["t003", "t004"], "issue": "함께 걸린다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_block 'names the card whose limit governs in "tighter"'
+}
+block_adjudicate_uncarded_quote_must_be_verbatim() {
+  # The side no card holds gets the seal a card gets: a quote not in the material would reach the user
+  # as if it were the source.
+  adj_open
+  printf '%s\n' '{"verdict": "ask", "cards": ["t002"], "lines": [{"material": "m002", "location": "제99조", "quote": "이 문장은 자료 어디에도 없다."}], "issue": "맞선다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_block "is not verbatim in m002/converted.md"
+}
+block_adjudicate_one_verdict_per_pair_per_run() {
+  # A pair carries one judge verdict per run, whichever order its cards are named in.
+  adj_open
+  printf '%s\n' '{"verdict": "record", "cards": ["t005", "t006"], "issue": "맞선다"}' \
+    '{"verdict": "scoped", "cards": ["t006", "t005"], "issue": "판이 다르다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_block "already carry another verdict in this run"
+}
+block_adjudicate_verdicts_short_of_findings() {
+  # One verdict per finding: a judge whose file is short — or empty — failed, it did not find nothing.
+  adj_open
+  printf '%s\n' '{"issue": "a", "cards": ["t001", "t002"]}' '{"issue": "b", "cards": ["t003", "t004"]}' > "$W.findings.jsonl"
+  printf '%s\n' '{"verdict": "record", "cards": ["t001", "t002"], "issue": "맞선다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl" --findings "$W.findings.jsonl"
+  expect_block "1 verdict(s) for 2 finding(s)"
+  : > "$W.empty.jsonl"
+  vrun adjudicate "$W.empty.jsonl"
+  expect_block "holds no verdict"
+}
+block_adjudicate_unknown_key() {
+  # A typo'd key would silently drop a side; the vocabulary is closed.
+  adj_open
+  printf '%s\n' '{"verdict": "record", "cards": ["t001", "t002"], "lnes": [], "issue": "맞선다"}' > "$W.verdicts.jsonl"
+  vrun adjudicate "$W.verdicts.jsonl"
+  expect_block "unknown key(s) lnes"
+}
+
 # ---- WD-CLI-002 (Phase 5 unit 11a): stable diagnostic codes + validate --json ----
 acct_json_validate_clean() {
   vrun validate --json
