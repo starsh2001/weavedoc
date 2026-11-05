@@ -77,8 +77,8 @@ review.enum.kind: contradiction|unsupported|missing-required
 review.sections: Fidelity violations|Findings|Adjudications|Human queue
 config.enum.completeness: off|required
 config.enum.detection: standard|deep
-# WHO decides, as opposed to how hard we check — orthogonal to verify.strength/scale, which are the
-# `how hard` axis. The word used to have a second meaning: project.md carried `authority` as a v2
+# WHO decides, as opposed to how hard we check — orthogonal to conflicts.detection and
+# review.strength/scale, which are the `how hard` axis (verify reads no knob since 0.9.0). The word used to have a second meaning: project.md carried `authority` as a v2
 # role-rank list, legacy-inert since schema v3. That corpse was retired in the same bundle that
 # named this axis `authority` (0.6.14) — one user, one mine, and that mine's frontmatter never
 # carried the line, so there was nobody left to stay compatible for. One word, one meaning.

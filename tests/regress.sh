@@ -5307,13 +5307,14 @@ acct_interview_output_is_pure_ascii() {
   local nonascii
   nonascii=$(printf '%s\n' "$OUT" | LC_ALL=C grep -n '[^ -~]' | head -3)
   [ -z "$nonascii" ] || { bad "interview printed non-ASCII, so the payload is not copy-safe: $nonascii"; return; }
-  # Two arrays, six questions: AskUserQuestion takes at most four questions per call and the
-  # interview asks six, so a single-array payload is unusable no matter how correct its bytes are.
+  # Two arrays, five questions: AskUserQuestion takes at most four questions per call and the
+  # interview asks five, so a single-array payload is unusable no matter how correct its bytes are.
+  # (Six until 0.10.1, which dropped the verify-strength question: 0.9.0's verify reads none of it.)
   local na nq
   na=$(printf '%s\n' "$OUT" | grep -c '^\[')
   nq=$(printf '%s\n' "$OUT" | grep -o '"question":"' | grep -c .)
-  [ "$na" = "2" ] || { bad "interview printed $na array(s), not 2 (AskUserQuestion caps a call at 4 questions; the interview asks 6)"; return; }
-  [ "$nq" = "6" ] || { bad "interview printed $nq question(s), not 6"; return; }
+  [ "$na" = "2" ] || { bad "interview printed $na array(s), not 2 (AskUserQuestion caps a call at 4 questions; the interview asks 5)"; return; }
+  [ "$nq" = "5" ] || { bad "interview printed $nq question(s), not 5"; return; }
   ok
 }
 acct_interview_labels_are_the_schemas_own_values() {
@@ -5332,18 +5333,21 @@ acct_interview_labels_are_the_schemas_own_values() {
   # of the ASCII property the case above pins, and it stays a black-box read of stdout.
   vrun interview
   expect_pass
-  local chunks line hdr key want got n=0 wrong=""
+  local chunks line hdr key want got n=0 wrong="" axes=""
   chunks=$(printf '%s\n' "$OUT" | grep '^\[' | sed 's/{"question":"/\n{"question":"/g' | grep '^{"question":"')
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n + 1))
     hdr=$(printf '%s' "$line" | sed -n 's/.*"header":"\([^"]*\)".*/\1/p')
+    axes="$axes$hdr
+"
     case "$hdr" in
       Authority)     key=config.enum.authority ;;
       Completeness)  key=config.enum.completeness ;;
       Conflicts)     key=config.enum.detection ;;
-      Verify|Review) key=config.strength.range ;;
+      Review)        key=config.strength.range ;;
       Scale)         key=config.enum.scale ;;
+      # No Verify: since 0.9.0 verify reads no `verify:` key, so a question about one is unmapped.
       *) wrong="$wrong [unmapped header '$hdr']"; continue ;;
     esac
     want=$(grep -m1 "^$key:" "$REPO/.weavedoc/schema" | sed "s/^$key:[ 	]*//" | tr '|' '\n' | LC_ALL=C sort | tr '\n' ' ')
@@ -5356,7 +5360,12 @@ $chunks
 EOF
   # VACUITY GUARD: a broken split would leave the loop with nothing to disagree with and this case
   # would pass over an unread payload — the failure mode every extraction in this suite refuses.
-  [ "$n" = "6" ] || { bad "the payload split found $n question(s), not 6 — the parse is broken, so nothing was compared"; return; }
+  [ "$n" -gt 0 ] || { bad "the payload split found no question — the parse is broken, so nothing was compared"; return; }
+  # THE AXES THEMSELVES, not only each axis's labels. A per-question check passed five questions with
+  # Review dropped and Scale asked twice (cold review 0.10.1, on a copy), so a legal setting could be
+  # withheld whole. The sorted header list pins the set, and a re-added Verify fails here by name.
+  axes=$(printf '%s' "$axes" | LC_ALL=C sort | tr '\n' ' ')
+  [ "$axes" = "Authority Completeness Conflicts Review Scale " ] || { bad "interview asks the axes '$axes', not 'Authority Completeness Conflicts Review Scale'"; return; }
   [ -z "$wrong" ] || { bad "interview offers values the schema does not agree with:$wrong"; return; }
   ok
 }
@@ -5389,7 +5398,7 @@ if (!lines.every(l => /[^\x00-\x7e]/.test(l))) throw new Error('Codex payload is
 if (lines.some(l => /\\u[0-9a-fA-F]{4}/.test(l))) throw new Error('Codex payload still carries \\uXXXX escapes')
 const qs = lines.flatMap(JSON.parse)
 const cq = arrays(process.argv[3]).flatMap(JSON.parse)
-if (qs.length !== 6 || cq.length !== 6) throw new Error(`questions codex=${qs.length} claude=${cq.length}, want 6`)
+if (qs.length !== 5 || cq.length !== 5) throw new Error(`questions codex=${qs.length} claude=${cq.length}, want 5`)
 qs.forEach((q, i) => {
   const c = cq[i]
   if (JSON.stringify(Object.keys(q)) !== '["title","options"]') throw new Error(`${c.header}: keys=${Object.keys(q)}`)
@@ -5402,8 +5411,7 @@ const schema = Object.fromEntries(fs.readFileSync(process.argv[4], 'utf8').split
   .map(line => /^([^#][^:]*):\s*(.*)$/.exec(line)).filter(Boolean).map(m => [m[1], m[2]]))
 const keys = {
   Authority: 'config.enum.authority', Completeness: 'config.enum.completeness',
-  Conflicts: 'config.enum.detection', Verify: 'config.strength.range',
-  Review: 'config.strength.range', Scale: 'config.enum.scale'
+  Conflicts: 'config.enum.detection', Review: 'config.strength.range', Scale: 'config.enum.scale'
 }
 for (const q of qs) {
   if (!keys[q.header]) throw new Error(`unmapped header ${q.header}`)
@@ -5411,7 +5419,7 @@ for (const q of qs) {
   const got = [...q.options].sort()
   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${q.header}: schema=${want} asked=${got}`)
 }
-process.stdout.write('Codex interview: 2 arrays, 6 questions, the Claude form re-shaped, schema labels agree')
+process.stdout.write('Codex interview: 2 arrays, 5 questions, the Claude form re-shaped, schema labels agree')
 NODE
   ); RC=$?
   expect_pass

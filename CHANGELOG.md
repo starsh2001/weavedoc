@@ -6,6 +6,29 @@
 
 ---
 
+## 0.10.1
+
+**init 설문이 아무 단계도 읽지 않는 값을 물었다.** 0.9.0에서 verify가 단계마다 한 번으로 바뀌면서 `verify:` 아래 키(strength · max_rounds · repeat · scale)를 읽지 않게 됐다. 그런데 init의 고정 설문(런타임의 `weavedoc interview`)은 여전히 verify 강도를 묻고, 규모 질문은 "검증과 리뷰"의 규모를 물었다. 사용자는 아무 효과가 없는 결정을 내리고 있었다. conflicts 질문의 선택지 설명도 0.9.0 이전의 뜻(값 · 날짜 · 수치 대조 / 같은 주제끼리 대조)으로 남아 있었다. 0.9.0이 Known issue로 남긴 것이다.
+
+**처방 — 설문은 어떤 단계가 읽는 값만 묻고, 선택지는 그 단계가 실제로 하는 일로 설명한다.**
+- Q3에서 verify 강도 질문을 뺐다. 런타임이 내는 설문은 다섯 문항이고(언어를 확인하는 Q1은 init이 따로 묻는다), 두 번에 나눠 묻는다(3 + 2).
+- 규모 질문은 문서 리뷰의 규모만 묻고, 답은 `review.scale`에만 들어간다.
+- conflicts 선택지는 0.9.0의 뜻으로 설명한다. `standard`는 자료에서 뽑은 사실들을 대조하되 자료 본문 전체를 다시 읽지는 않는다. `deep`은 자료 본문도 통째로 다시 읽어, 사실로 뽑히지 않은 문장에 숨은 어긋남까지 찾는다. 자료 본문이 모두 합쳐 300KB를 넘으면 본문 읽기는 건너뛰고 보고에 적는다.
+- 리뷰 강도와 규모의 선택지도 review가 하는 일로 고쳤다. 강도는 어느 등급의 지적이 남았을 때 리뷰를 다시 돌리는지를 정한다(낮은 등급도 고치기는 한다). 규모는 패널을 얼마나 돌릴지, 지나친 지적을 걸러 내는 검토자를 늘 붙일지, 깨끗한 라운드가 몇 번 이어져야 끝나는지를 정한다.
+- init 스킬에 답이 들어갈 키를 적었다. Q2는 `authority` · `fidelity.completeness` · `conflicts.detection`, Q3는 `review.strength` · `review.scale`이다. 첫 init은 `.weavedoc/templates/config.yaml`로 config를 만들면서 `verify:` 블록을 그대로 두고, reconfigure는 이미 있는 블록을 건드리지 않는다. 키는 여전히 유효하다.
+- config 템플릿과 schema의 주석이 verify 키를 아직 "얼마나 세게 검사하나"의 축으로 설명하던 것을 고쳤다. 그 축은 이제 `conflicts.detection`과 review의 키다.
+
+**회귀 케이스.** 설문 케이스 셋(`acct_interview_output_is_pure_ascii` · `acct_interview_labels_are_the_schemas_own_values` · `acct_codex_interview_matches_request_user_input_async_and_schema`)이 다섯 문항을 본다. 라벨 케이스는 이제 축의 집합(Authority · Completeness · Conflicts · Review · Scale)도 고정한다. 전에는 질문마다 라벨만 대조해서, Review를 빼고 Scale을 두 번 물어도 통과했다. 저장소 밖 사본에 두 변형(verify 질문 재추가, Scale 중복)을 넣어 둘 다 축 이름으로 실패하는 것을 확인했다.
+
+**콜드 검토.** 이 변경을 만들지 않은 리뷰어 하나가 diff를 읽고 사본에 변형을 넣어 보며 검토했다. blocking 1, should-fix 2, minor 9가 나왔고 모두 고쳤다.
+- **blocking:** 이 절의 검증 건수가 자리표시로 남아 있었다.
+- **should-fix:** UPGRADING의 문항 수(reconfigure는 언어 확인까지 여섯 문항을 묻는다), 그리고 위의 축 집합.
+- **minor:** 선택지 설명의 정확도(300KB 경계는 자료 본문 기준, standard도 새 자료는 함께 읽음, strength와 scale의 실제 뜻), 템플릿 경로, 키 표기 통일, 0.9.0 Known issue의 해소 표시, 템플릿 · schema 주석, 한국어 문구.
+
+**검증.** 회귀 **702/702 PASS**(Windows 네이티브와 Linux 컨테이너, 둘 다 -j6), doccheck 통과. Windows의 첫 전체 실행에서는 시간을 재는 케이스 하나(`acct_mine_lock_admits_one_writer`, 기준 2초)가 부하로 5초 걸려 실패했다. 이 변경이 닿지 않는 잠금 경로이고, 단독 3회와 다시 돌린 전체 실행에서는 통과했다.
+
+설문의 질문과 설명, 주석만 바뀌고 원천 · schema · config 형식은 그대로라 patch다(schema는 주석만 바뀌었다). 런타임과 schema가 바뀌어 fingerprint는 `05dfe921352f` → `9f9dbef0b37a`로 이동했다.
+
 ## 0.10.0
 
 **판정을 반영하는 일을 모델이 손으로 하고 있었다.** 0.9.0의 verify에서는 judge가 판정한 것을 오케스트레이터(모델)가 `## Adjudications` 줄과 충돌 장부 항목으로 직접 옮겨 적었다. 큰 실행이면 줄이 수백 개라 그만큼 토큰이 들고, 기억에 기댄 형식이 줄마다 어긋날 수 있었다. 비슷한 도구 둘과 견주어 본 조사에서 빈자리도 보였다. LLM Wiki는 변경안을 한 번 만든 뒤 반영은 코드로 한다. Curio AI는 범위만 다른 값, 함께 걸리는 규칙, 추출 잘못을 따로 판정한다.
@@ -125,7 +148,7 @@
 실사용 원천(카드 2,617장, 범위 2,437장)에도 읽기 전용으로 돌렸다. 7무리 · 읽기 15번(139–289KB)이 나왔고, 범위 카드와 다른 카드의 짝 340만 쌍이 모두 약속대로 만났다.
 
 **Known issues(이 릴리스가 새로 남기는 것만).**
-- init의 설문(런타임에 고정)이 아직 verify 강도를 묻고, conflicts 선택지를 옛 뜻으로 설명한다. 다음 릴리스에서 고친다.
+- ~~init의 설문(런타임에 고정)이 아직 verify 강도를 묻고, conflicts 선택지를 옛 뜻으로 설명한다. 다음 릴리스에서 고친다.~~ — **0.10.1에서 해소.**
 - 원천 전체가 범위인 실행은 읽기가 많다. 검증 기록이 거의 없는 실사용 원천(위의 2,437장)은 읽기 15번이고, 비용은 재지 않았다. 조각으로 나눠 읽은 시험이 214만이었으니 그보다 클 것으로 본다.
 - review(문서 쪽)의 다관점 패널과 라운드는 그대로다. 문서 모드를 다시 맞출 때 정한다.
 

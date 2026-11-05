@@ -245,9 +245,14 @@ async function cmdLocale () {
 // as a word, so it has no fixed spelling to hand out; both measured corruptions were in the fixed
 // questions. If Q1 is ever seen to corrupt, it joins them — not before.
 //
-// TWO CALLS, not one. AskUserQuestion takes at most 4 questions, the interview asks 6, and the split
-// follows the grouping the skill already documents (Q2 authority & fidelity · Q3 intensity) rather
-// than an arbitrary 4+2. SKILL.md said "you may batch Q2-Q3 in one call", which was never possible.
+// TWO CALLS, not one. AskUserQuestion takes at most 4 questions, the interview asks 5, and the split
+// follows the grouping the skill already documents (Q2 authority & fidelity · Q3 review intensity)
+// rather than an arbitrary 4+1. SKILL.md said "you may batch Q2-Q3 in one call", which was never possible.
+//
+// NOTHING IS ASKED THAT NO STEP READS. Since 0.9.0 verify is one pass and reads none of `verify:`,
+// so Q3 lost its verify-strength question in 0.10.1 and its Scale became `review.scale` alone; an
+// answer that sets a value nothing reads is a decision the user makes for nothing. The Conflicts
+// options describe 0.9.0's meaning (standard reads the claim index; deep also reads the materials).
 //
 // `authority` opens the first call because it is the framing question — WHO decides, as
 // against the `how hard do we check` axis every other question here sets. It stayed a third call for
@@ -285,41 +290,31 @@ const INTERVIEW = [
       header: 'Conflicts',
       multiSelect: false,
       options: [
-        { label: 'deep', description: '(추천) 값·날짜·수치까지 대조해 어긋남을 찾습니다. 충돌 탐지 자체는 끌 수 없고, 이 설정은 얼마나 깊이 볼지만 정합니다.' },
-        { label: 'standard', description: '같은 주제의 자료끼리 눈에 띄는 어긋남만 찾습니다. 자료가 아주 많을 때 시간을 아낍니다.' }
+        { label: 'deep', description: '(추천) 자료에서 뽑은 사실들을 서로 대조하고, 자료 본문도 통째로 다시 읽어 사실로 뽑히지 않은 문장에 숨은 어긋남까지 찾습니다. 자료 본문이 모두 합쳐 300KB를 넘으면 본문 읽기는 건너뛰고 보고에 적습니다. 충돌 탐지 자체는 끌 수 없고, 이 설정은 얼마나 깊이 볼지만 정합니다.' },
+        { label: 'standard', description: '자료에서 뽑은 사실들을 대조하되, 자료 본문 전체를 다시 읽지는 않아 비용을 아낍니다. 자료 본문이 모두 합쳐 300KB를 넘는 프로젝트에서는 deep과 같습니다.' }
       ]
     }
   ]],
-  ['2 of 2 - verify & review intensity (Q3)', [
-    {
-      question: '자료에서 진실을 뽑아낸 변환을 어느 강도로 검증할까요?',
-      header: 'Verify',
-      multiSelect: false,
-      options: [
-        { label: '2', description: '(추천) critical과 should-fix에서 멈춥니다. 대부분의 프로젝트에 맞는 기본값입니다.' },
-        { label: '1', description: 'critical에서만 멈춥니다. 초안을 빠르게 굴릴 때.' },
-        { label: '3', description: 'nice-to-have에서도 멈춥니다. 가장 엄격하고 가장 느립니다.' }
-      ]
-    },
+  ['2 of 2 - review intensity (Q3)', [
     {
       question: '완성된 문서를 어느 강도로 리뷰할까요?',
       header: 'Review',
       multiSelect: false,
       options: [
-        { label: '1', description: '(추천) critical만 다룹니다. 이 리뷰는 조언이라 출력을 막지 않습니다 — 출력을 막는 것은 충실성 게이트뿐입니다.' },
-        { label: '2', description: 'should-fix까지 다룹니다.' },
-        { label: '3', description: 'nice-to-have까지 다룹니다.' }
+        { label: '1', description: '(추천) critical이 남으면 리뷰를 다시 돌립니다. 낮은 등급의 지적도 고치지만, 그 때문에 다시 돌지는 않습니다. 이 리뷰는 조언이라 출력을 막지 않습니다 — 출력을 막는 것은 충실성 게이트뿐입니다.' },
+        { label: '2', description: 'should-fix가 남아도 다시 돌립니다.' },
+        { label: '3', description: 'nice-to-have가 남아도 다시 돌립니다. 가장 엄격하고 가장 오래 걸립니다.' }
       ]
     },
     {
-      question: '검증과 리뷰를 어느 규모로 돌릴까요?',
+      question: '문서 리뷰를 어느 규모로 돌릴까요?',
       header: 'Scale',
       multiSelect: false,
       options: [
-        { label: 'standard', description: '(추천) 자료·문서의 크기에 맞춰 검증자를 붙입니다. 기본값입니다.' },
-        { label: 'light', description: '한 명이 빠르게 훑습니다. 자료가 적거나 초안 단계일 때.' },
-        { label: 'full', description: '여러 시선으로 가장 깊게 봅니다. 계약서처럼 틀리면 안 되는 문서일 때.' },
-        { label: 'skip', description: '검증·리뷰를 돌리지 않습니다. 충실성 게이트는 이 설정과 무관하게 그대로 작동합니다.' }
+        { label: 'standard', description: '(추천) 다관점 리뷰어들과, 지나친 지적을 걸러 내는 검토자가 함께 돕니다. 기본값입니다.' },
+        { label: 'light', description: '리뷰를 가볍게 돌리고, 지나친 지적을 걸러 내는 검토자는 필요할 때만 붙습니다. 초안 단계일 때.' },
+        { label: 'full', description: '가장 깊게 보고, 깨끗한 라운드가 두 번 이어져야 끝납니다. 계약서처럼 틀리면 안 되는 문서일 때.' },
+        { label: 'skip', description: '다관점 리뷰를 돌리지 않습니다. 충실성 게이트는 이 설정과 무관하게 그대로 작동합니다.' }
       ]
     }
   ]]

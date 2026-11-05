@@ -8,7 +8,7 @@ paths:
   truths: truths
   documents: documents
 authority: standard      # strict | standard | delegated — WHO decides, set at init.
-                         # ORTHOGONAL to the verify/review knobs below: those set how hard we CHECK,
+                         # ORTHOGONAL to conflicts.detection and the review knobs below: those set how hard we CHECK,
                          # this sets who signs. Every combination is legal and some are the point
                          # (a contract wants strict+full; a log wants delegated+light; "check lightly
                          # but the user signs everything" is strict+light).
