@@ -1564,10 +1564,14 @@ meta_current_truth_p4fix_properties() {
   # every planned file (a redirected .weavedoc-state refuses apply/resume/abort, both trees unchanged).
   # R4 (residual review): every state writer — alloc, conflict add/remove, propagate, migrate — under one
   # state boundary judged before the first side effect, through the CLI and the library entrypoints; a
-  # state FILE symlink is POSIX-only to create (Windows needs a privilege), so the totals differ by 2.
+  # state FILE symlink needs a privilege on Windows, so there the 2 file-link cases run only when the
+  # host grants it. 0.12.0 pinned Windows to 62 and the GitHub Windows runner, which has the
+  # privilege, ran 64 — so Windows accepts either total, each tied to the line that says which ran.
   OUT=$(node "$REPO/tests/current-truth-p4fix-properties.mjs" 2>&1); RC=$?
   expect_pass
-  if on_windows; then expect_has "groups=4 cases=62"; else expect_has "groups=4 cases=64"; expect_has "state file links: platform=posix cases=2"; fi
+  if ! on_windows; then expect_has "groups=4 cases=64"; expect_has "state file links: platform=posix cases=2"
+  elif printf '%s' "$OUT" | grep -qF "state file links: platform=win32 cases=2"; then expect_has "groups=4 cases=64"
+  else expect_has "groups=4 cases=62"; expect_has "state file links: not creatable here"; fi
 }
 meta_bundled_contracts_have_no_control_chars() {
   # CI had this for runtime modules only, so four 0x14 bytes rode into a bundled contract file and
