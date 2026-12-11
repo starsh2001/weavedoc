@@ -2,6 +2,7 @@ d1                 planned     → — (final)
 materials: 1
 human queue: 0
 completeness: off — omissions are not checked (fidelity.completeness in .weavedoc/config.yaml; 'required' wires gaps.md into the gate)
+current truths (standard): 1 of 1 eligible now · pending 0 · review 0 · unknown 0 · inflight 0 · blocked 0 · uncurated 0 — 'weavedoc list' is the full account
 
 phase: mine-building
 available — where work is actually waiting (yours to choose among, in any order):

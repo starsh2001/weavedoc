@@ -8,7 +8,8 @@
 // dies mid-write leaves a half file where a whole one used to be — for `truths/index.md` that is a
 // mine that no longer describes itself. Staging beside the target keeps the rename atomic on the
 // same filesystem, which is why the temp is never put in /tmp.
-import { writeFileSync, renameSync, unlinkSync, realpathSync, lstatSync, statSync, readFileSync, chmodSync, appendFileSync, openSync, readSync, closeSync, truncateSync } from 'node:fs'
+import { writeFileSync, renameSync, unlinkSync, realpathSync, lstatSync, statSync, readFileSync, readdirSync, chmodSync, appendFileSync, openSync, readSync, closeSync, truncateSync } from 'node:fs'
+import { fwd } from './mine.mjs'
 
 // ---- byte-transparent text -----------------------------------------------------------------
 // A mine can hold bytes that are not valid UTF-8 — a Korean console pastes CP949 into a free-text
@@ -143,6 +144,29 @@ export function appendLedgerRows (file, header, rows, ops = realAppendOps) {
   return { ok: true, created }
 }
 
+// THE STATE BOUNDARY (WD-IO-001 on .weavedoc-state, Codex P4 residual review R4). Every command that
+// writes machine state — the allocator, the conflict and currency ledgers, the propagation record, the
+// truth apply marker, the migration journal — writes under ONE folder, so it is judged ONCE, before the
+// first side effect: the folder is no symlink (a Windows junction reads as one), resolves inside the
+// mine, and holds no state file that is itself a symlink. A folder that does not exist yet is fine (the
+// writer creates it). Returns the refusal or null. Reads are not judged here; nothing else moves.
+export function stateWriteFault (root) {
+  const dir = `${root.replace(/\/$/, '')}/.weavedoc-state`
+  let st
+  try { st = lstatSync(dir) } catch { return null }
+  if (st.isSymbolicLink()) return `refusing to write through a symlink: ${dir} — the machine state of this mine is written inside the mine only`
+  if (!st.isDirectory()) return `refusing to write: ${dir} is not a folder`
+  let rr, pr
+  try { rr = fwd(realpathSync(root)); pr = fwd(realpathSync(dir)) } catch (e) { return `refusing to write: ${dir} cannot be resolved (${e.code})` }
+  if (!`${pr}/`.startsWith(`${rr}/`)) return `refusing to write outside the project root: ${dir} (resolves to ${pr}; root is ${rr})`
+  let names = []
+  try { names = readdirSync(dir) } catch (e) { return `refusing to write: ${dir} cannot be listed (${e.code})` }
+  for (const n of names) {
+    try { if (lstatSync(`${dir}/${n}`).isSymbolicLink()) return `refusing to write through a symlink: ${dir}/${n} — a state file is written in place, never through a link` } catch { /* gone meanwhile: the writer reports it */ }
+  }
+  return null
+}
+
 // A WRITE target outside the project, or reached through a symlink, is refused (WD-IO-001). Reads
 // may follow a redirected path wherever the user pointed it; writing there is another matter.
 // Mirrors require_inside_root, including its two-step: the symlink check is on the path AS GIVEN
@@ -154,8 +178,10 @@ export function requireInsideRoot (root, dir, cmd, errln) {
     if (lstatSync(p).isSymbolicLink()) { errln(`${cmd}: refusing to write through a symlink: ${p}`); return false }
   } catch { /* not there at all — the existence check below is the one that reports it */ }
   // rp() is `cd "$1" && pwd -P`: it answers for DIRECTORIES only and is empty for anything else.
+  // fwd, not a blanket backslash rewrite: on POSIX a backslash is part of a name, and folding it made
+  // a sibling `/r\x` read as `/r/x`, inside the root (ISSUE-12).
   const rp = q => {
-    try { return statSync(q).isDirectory() ? realpathSync(q).replace(/\\/g, '/') : '' } catch { return '' }
+    try { return statSync(q).isDirectory() ? fwd(realpathSync(q)) : '' } catch { return '' }
   }
   const rr = rp(root)
   const pr = rp(p)

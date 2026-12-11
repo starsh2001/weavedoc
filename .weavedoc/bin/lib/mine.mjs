@@ -17,8 +17,30 @@ import { matDigest, truthDigest } from './verify.mjs'
 // paths). A separator that depends on the platform is a verdict that depends on the platform — the
 // exact class this rewrite exists to remove. Windows accepts '/' everywhere, so this costs nothing
 // and lets one spelling serve all three OSes.
-export const fwd = p => p.replace(/\\/g, '/')
+// ON WINDOWS ONLY (ISSUE-12). There a backslash IS a separator; on Linux and macOS it is an ordinary
+// character of a name, and rewriting it turned the entry `x\..\..\elsewhere\m009` into a path out of
+// the mine. node:path already joins with '/' there, so the POSIX spelling is the identity.
+export const fwd = process.platform === 'win32' ? p => p.replace(/\\/g, '/') : p => p
 export const join = (...p) => fwd(njoin(...p))
+
+// ONE PATH COMPONENT. A folder entry, an id handed to a resolver and a schema ledger name are names,
+// never paths: no separator of either kind (a POSIX backslash included — it is a separator on the
+// next OS this mine is copied to), and not `.` or `..`. Judged on the raw name, BEFORE any join.
+export const isOneName = n => typeof n === 'string' && n !== '' && n !== '.' && n !== '..' && !/[/\\\0]/.test(n)
+// A schema ledger name is one FILE name: one component, and no ':' (a drive-relative `C:x`, or an
+// NTFS stream). A bad one is refused by every command (versionGate, validate) — never replaced by the
+// default ledger, which would read evidence the schema does not name.
+const ledgerNameOk = v => isOneName(v) && !v.includes(':')
+export function ledgerNameFaults (m) {
+  return [['verify.ledger.file', m.sch.get('verify.ledger.file')], ['intake.ledger.file', m.sch.get('intake.ledger.file')]]
+    .filter(([, v]) => v !== undefined && v !== '' && !ledgerNameOk(v))
+}
+// Behind the gates, and for a caller that skipped them: a bad name throws rather than resolving.
+function ledgerName (sch, key, dflt) {
+  const v = sch.get(key) || dflt
+  if (!ledgerNameOk(v)) throw new Error(`schema ${key} '${v}' is not one file name`)
+  return v
+}
 
 export function findRoot (scriptDir, cwd = process.cwd()) {
   let d = fwd(cwd)
@@ -47,6 +69,7 @@ export function openMine (scriptDir, given = null) {
   const p = k => cfgPath(config, k, k, root).replace(/\/$/, '')
   return {
     root,
+    scriptDir,   // so a reader can open the mine again from its settings (current-truth.mjs stable())
     config,
     schemaPath,
     sch,
@@ -57,54 +80,79 @@ export function openMine (scriptDir, given = null) {
     documents: p('documents'),
     project: `${root}/project.md`,
     catalog: `${root}/catalog.md`,
-    schemaVer: () => sch.get('schema.version') || '3',
-    ledgerFile: () => sch.get('verify.ledger.file') || 'verify-ledger.tsv',
-    intakeFile: () => sch.get('intake.ledger.file') || 'intake-ledger.tsv'
+    // the RUNTIME's schema (R2): what this code reads and writes — never the mine's schema file value
+    schemaVer: () => String(RUNTIME_SCHEMA),
+    ledgerFile: () => ledgerName(sch, 'verify.ledger.file', 'verify-ledger.tsv'),
+    intakeFile: () => ledgerName(sch, 'intake.ledger.file', 'intake-ledger.tsv')
   }
 }
 
-// The v3-only gate every ordinary command takes before any command-specific judgment (schema v3,
+// The schema gate every ordinary command takes before any command-specific judgment (schema 4 only since 0.12.0;
 // slice 1). This runtime carries no v1 or v2 reader: judging older bytes with v3 rules is a false
 // green in miniature (a v2 card satisfies every v3 required key while its whole state machinery
-// stays invisible), so a non-v3 mine gets ONE answer — which migration path — and no verdict about
+// stays invisible), so a non-v4 mine gets ONE answer — which migration path — and no verdict about
 // anything else. `validate` carries its own richer copy of this gate (stable prob codes, JSON);
 // `version`/`lang`/`locale`/`interview` are exempt by design: the identity commands read no mine
 // at all (`interview` prints init's questionnaire, which is asked BEFORE a mine exists to declare
 // a version). `upgrade` used to be exempt too — the migrator had to look at the mine it migrates —
 // and retired with the migrator in 0.6.15 (pinned: v0.6.14, commit ccdd8f8).
 // Returns 0 to proceed, or the exit code to return after the printed refusal.
+// ONE READING OF THE VERSION FIELD (Codex P4 review R1/R2): a canonical integer — digits, no sign, no
+// leading zero — compared as a number, against the RUNTIME's own schema. `03` used to pass the
+// digit test and then miss the string rungs '3' and '2', so a v3 mine spelled 03 was searched with
+// protocol 1; and the ceiling came from the mine's .weavedoc/schema, so a mine whose schema file said
+// 5 was read as a future format this runtime has never seen (and one saying 3 refused a v4 mine). The
+// schema file customises fields; it never says which formats this code reads.
+export const RUNTIME_SCHEMA = 4
+export const CANON_INT = /^(0|[1-9][0-9]*)$/
 export function versionGate (m, errln) {
   const pv = (fmLoad(m.project).get('version') ?? '').trim()
   const cv = (m.cfg.flat.get('version') ?? '').trim()
   const refuse = lines => { for (const l of lines) errln(l); return 2 }
-  if (pv === '' || /[^0-9]/.test(pv) || cv === '' || /[^0-9]/.test(cv)) {
-    return refuse([`weavedoc: mine schema version unreadable (project.md '${pv}' · config.yaml '${cv}') — the version field is the negotiation handle; run 'node .weavedoc/bin/weavedoc.mjs validate' for the full diagnostic`])
+  const bad = ledgerNameFaults(m)
+  if (bad.length) return refuse(bad.map(([k, v]) => `weavedoc: .weavedoc/schema ${k} '${v}' is not one file name — a ledger lives in its folder under one name (no '/', '\\', ':', '.' or '..'); restore the shipped value. Nothing was read`))
+  if (!CANON_INT.test(pv) || !CANON_INT.test(cv)) {
+    return refuse([`weavedoc: mine schema version unreadable (project.md '${pv}' · config.yaml '${cv}') — the version field is the negotiation handle, a canonical integer (digits, no sign, no leading zero); run 'node .weavedoc/bin/weavedoc.mjs validate' for the full diagnostic`])
   }
   if (pv !== cv) {
     return refuse([`weavedoc: project.md (v${pv}) and config.yaml (v${cv}) disagree about the mine's schema version — two records of one fact must agree; set both to the version the mine's artifacts actually are`])
   }
-  const sv = Number(m.schemaVer())
-  if (Number(pv) > sv) {
-    return refuse([`weavedoc: this mine declares schema v${pv}, newer than this runtime reads (≤${sv}) — upgrade the runtime bundle, never guess at a future format`])
+  const n = Number(pv)
+  if (n > RUNTIME_SCHEMA) {
+    return refuse([`weavedoc: this mine declares schema v${pv}, newer than this runtime reads (≤${RUNTIME_SCHEMA}) — upgrade the runtime bundle, never guess at a future format`])
   }
   // BELOW-FLOOR IS NUMERIC, not an enumeration. The ladder used to test pv === '1' and '2' only,
   // so a `version: 0` mine fell through BOTH rungs into full v3 judgment — the false green in
   // miniature this gate exists to prevent, measured by a cold review (v3 rules judged a v0 mine
   // and printed verdicts about it). The executable spec (artifact-contracts.mjs) always said
   // below-floor-and-not-2 routes to the v1 bridge first; production now matches it.
-  if (pv === '2') {
+  // SCHEMA 3 (0.12.0, current-truth plan §6): this runtime answers and writes schema 4 only — a v3 card
+  // carries its quote in its body and its value may be any of several, so no v3 reading is a current
+  // fact. A v3 mine is refused toward THIS runtime's own migrator (never toward a pinned bridge: the
+  // bridges below stop at v3); `migrate`, `validate` and `version` take no gate and still run on it.
+  if (n === 3) {
     return refuse([
-      'weavedoc: this mine is schema v2 and this runtime is v3-only.',
-      '  migrate with the pinned bridge runtime v0.6.14 (commit ccdd8f8) — the last bundle carrying the v2→v3 migrator — first; nothing here has judged the v2 contents.'
+      'weavedoc: this mine is schema v3 and this runtime reads schema 4 (current truths) only — nothing was read.',
+      "  move it with this runtime: 'node .weavedoc/bin/weavedoc.mjs migrate v4 --check' (writes nothing; says what moves, what carries, what blocks),",
+      "  then 'migrate v4 --apply [--backup-to <dir>]' (backed up first; an interrupted run resumes with --apply, '--rollback' restores the v3 bytes),",
+      "  then the semantic cleanup: 'migrate v4 --worklist' and weavedoc-map (FORMATS.md \"Moving a mine\")."
     ])
   }
-  if (Number(pv) < 2) {
+  if (n === 2) {
     return refuse([
-      `weavedoc: this mine declares schema v${pv} and this runtime carries no reader below v3.`,
+      'weavedoc: this mine is schema v2 and this runtime reads schema 4 only.',
+      '  migrate with the pinned bridge runtime v0.6.14 (commit ccdd8f8) — the last bundle carrying the v2→v3 migrator — to reach v3, then this runtime\'s \'migrate v4\'; nothing here has judged the v2 contents.'
+    ])
+  }
+  if (n < 2) {
+    return refuse([
+      `weavedoc: this mine declares schema v${pv} and this runtime carries no reader below v4.`,
       "  migrate with the pinned bridge runtime v0.5.21 (commit a1c3687): run its 'weavedoc upgrade' to reach v2,",
-      '  then the pinned v0.6.14 bridge (commit ccdd8f8) — the last bundle carrying the v2→v3 migrator — to reach v3.'
+      '  then the pinned v0.6.14 bridge (commit ccdd8f8) — the last bundle carrying the v2→v3 migrator — to reach v3,',
+      "  then this runtime's 'migrate v4'."
     ])
   }
+  if (n !== RUNTIME_SCHEMA) return refuse([`weavedoc: this mine declares schema v${pv}, which this runtime (schema ${RUNTIME_SCHEMA}) does not read`])
   return 0
 }
 
@@ -128,13 +176,18 @@ export function materialIds (m) {
   // answer is that this is a broken ledger, not a material with no converted.md. Excluded by name
   // so the mine gets ONE true sentence (MAT-INTAKE-LEDGER: the ledger cannot be read) instead of
   // that sentence plus a fabricated material the user never created.
+  // The NAME is judged before the stat (ISSUE-12): a stat on a name that is really a path asks about
+  // some other folder. validate names what this leaves out (oddEntries).
   const ledger = m.intakeFile()
-  return lsOr(m.materials).filter(n => n !== ledger && (() => { try { return statSync(join(m.materials, n)).isDirectory() } catch { return false } })()).sort(bytewise)
+  return lsOr(m.materials).filter(n => n !== ledger && isOneName(n) && isDirAt(join(m.materials, n))).sort(bytewise)
 }
 
 export function docIds (m) {
-  return lsOr(m.documents).filter(n => { try { return statSync(join(m.documents, n)).isDirectory() } catch { return false } }).sort(bytewise)
+  return lsOr(m.documents).filter(n => isOneName(n) && isDirAt(join(m.documents, n))).sort(bytewise)
 }
+
+// The entries of a folder the populations above refuse by name — for validate to say so.
+export const oddEntries = dir => lsOr(dir).filter(n => !isOneName(n)).sort(bytewise)
 
 // Truth files are t<digits>.md ONLY: index.md, tree.md, verify.md and changelog.md live in the same
 // folder and are never truths.
@@ -143,11 +196,13 @@ export function truthFiles (m) {
 }
 
 // One resolver for every reference field, so `t5` cannot resolve in one place and dangle in another.
+// An id that is not one name (`../x`, `a/b`) resolves to nothing here and in every resolver below.
 // The leniency is safe only because filenames are canonical: with one spelling per number on disk,
 // `t5` names exactly one file.
 // `-f`, not "exists": a DIRECTORY named t002.md is not a truth file, and treating it as one moved
 // the refusal from "no truth file for t002" to "cannot digest t002" — same rejection, wrong reason.
 export function tfileFor (m, id) {
+  if (!isOneName(id)) return null
   const direct = join(m.truths, `${id}.md`)
   if (isFileAt(direct)) return direct
   if (!id.startsWith('t')) return null
@@ -158,6 +213,7 @@ export function tfileFor (m, id) {
 }
 
 export function mdirFor (m, id) {
+  if (!isOneName(id)) return null
   const direct = join(m.materials, id)
   try { if (statSync(direct).isDirectory()) return direct } catch { /* fall through */ }
   if (!id.startsWith('m')) return null
@@ -170,6 +226,7 @@ export function mdirFor (m, id) {
 // A unit's digest BY KIND, so "what was verified" has one spelling per kind and callers never pick.
 // null when the id names no file — attest turns that into a refusal rather than a row.
 export function unitDigest (m, cid) {
+  if (!isOneName(cid)) return null
   if (cid.startsWith('m')) {
     const f = join(m.materials, cid, 'converted.md')
     return isFileAt(f) ? matDigest(f) : null
@@ -186,6 +243,7 @@ export function fm (file, key) {
 }
 
 export function mtitle (m, id) {
+  if (!isOneName(id)) return ''
   const f = join(m.materials, id, 'converted.md')
   return existsSync(f) ? fm(f, 'title') : ''
 }
@@ -194,12 +252,14 @@ export function mtitle (m, id) {
 // final/ resolve the same way or a multi-file document seals against one shape and consecrates
 // against the other. null when neither exists.
 export function docDraftPath (m, id) {
+  if (!isOneName(id)) return null
   if (isDirAt(join(m.documents, id, 'draft'))) return join(m.documents, id, 'draft')
   if (isFileAt(join(m.documents, id, 'draft.md'))) return join(m.documents, id, 'draft.md')
   return null
 }
 
 export function docFinalPath (m, id) {
+  if (!isOneName(id)) return null
   if (isDirAt(join(m.documents, id, 'final'))) return join(m.documents, id, 'final')
   if (isFileAt(join(m.documents, id, 'final.md'))) return join(m.documents, id, 'final.md')
   return null

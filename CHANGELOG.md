@@ -6,6 +6,102 @@
 
 ---
 
+## 0.12.0
+
+> **실측 비교 없이 출고했다.** 아래 runtime·스킬·문서 변경은 구현과 Claude/Codex 교차 검토를 마쳤다. 계획한 실측 비교(0.11.0 대 0.12.0, 같은 원문·질문·모델)는 준비 단계에서 멈췄고, 소유자가 이를 끝내지 않고 출고하기로 정했다(2026-12-12). 실제 질문·plan 실행은 0회다. 그래서 비용 절감, 답변 정확도, plan 필수 사실 누락에 대한 판정은 **없다**. 이 절의 어떤 내용도 효율이나 품질이 좋아졌다는 근거로 읽으면 안 된다.
+
+**원천에는 현재 사실만 있어야 했는데, 카드가 근거와 이력까지 함께 들고 있었다.** schema 3 카드는 본문에 원문 인용을 싣고, 같은 대상의 이전 값·발언 기록·판정이 끝난 쪽이 현재 집합에 남을 수 있었다. 질문에 답할 때 기본 search는 자료 원문 구간까지 읽어 왔다.
+
+**처방 — 현재 사실과 그 근거·이력을 나누고, 쓰기는 한 길로만 한다(schema 4).** 설계는 `docs/design/current-truth-plan-2026-11-16.md`, 구현 기록은 `docs/design/current-truth-implementation-2026-11-16.md`다.
+- **현재 사실만.** 카드(`truths/tNNN.md`)는 frontmatter뿐이다: claim, tags와 해석에 필요한 의미 필드(`provenance`·`as_of`·`assumptions`·`derived_from`·`full_text`). 본문은 없다.
+- **근거와 이력은 따로.** 원문 인용은 `truths/evidence/tNNN.json`(역할·자료·위치·quote·`quote_sha`·결합 revision·anchor)에, 과거 값은 `truths/history/tNNN.jsonl`에, 결정은 `truths/history/changes.jsonl`에 있다. 일상 조회는 짧은 인용 정보만 싣고, 근거와 이력은 감사 보기(`truth evidence|history|corrections`)로 읽는다.
+- **쓰기는 `truth apply` 하나.** change 파일 하나가 put · delete · rebind · evidence-add · evidence-remove · set-primary와 충돌·재판정 원장 효과를 하나의 결정으로 적용한다. 쓰기 전에 모든 파일을 판정하고 marker(`.weavedoc-state/truth-apply.inflight.json`)에 전후 bytes를 고정한다. 중단되면 `truth resume`이 마치고, 아무것도 적용되지 않았을 때만 `truth abort`가 지운다. 새 id는 allocator가 준 것만 쓴다. hook gate는 카드·근거·이력의 손 편집을 막는다.
+- **하나의 판정 모델.** 모든 reader가 같은 모델로 사실 하나를 V(현재 단위에 대한 검증) · S(근거 seal·revision·정정) · C(충돌, 재판정 원장 `.weavedoc-state/currency-review.json`) · W(진행 중 쓰기) 네 축으로 판정하고, 답에 쓸 수 있는지(eligible)를 정한다. 열린 충돌은 양쪽 모두 pending이다.
+- **조회 protocol 2.** `search`는 eligible한 현재 사실만 답으로 돌려주고, pending·blocked·unknown scope는 참조로만 싣는다. `search --sources`는 감사용이다. 새 `list`는 태그 범위 전체를 판정한 요약과 snapshot에 묶인 cursor를 준다. `truth content`는 채택된 전문을 정확히 돌려준다. `pull`·`impact`·`effects`·`propagate`·`scope`·`readset`·`status`도 같은 모델을 읽는다.
+- **전환 `migrate v4`.** `--check`(아무것도 쓰지 않음) · `--apply [--backup-to <dir>]`(먼저 이 전환이 쓰는 모든 파일의 전후 bytes(전에 없던 파일은 없었다는 기록)와 manifest을 backup으로 쓴다 — 원천 전체의 사본은 아니다. 이어서 journal로 단계를 기록하고, 중단되면 같은 `--apply`로 이어 간다) · `--rollback [--backup <dir>]`(전환이 쓴 파일이 모두 전환 전이나 후의 bytes 그대로이고, 그 뒤 새 이력·카드·근거나 끝나지 않은 truth apply가 없을 때만 전환 전 bytes를 그대로 되돌린다) · `--worklist`가 있다. 구조만 옮기고 의미는 판정하지 않는다. v3 검증은 정확한 bytes에 묶였던 행만 이어지고, failed는 failed로 남는다. pre-v4 scoped/record 쌍은 재판정 대기로 들어간다. 의미 정리는 map의 *After a migration*과 verify가 한다.
+
+**호환 변화 (schema 4).**
+- runtime은 schema 4만 읽고 쓴다. schema 3 원천은 원천을 읽거나 쓰는 일반 명령에서 거절된다(stdout 없음, exit 2, `migrate v4` 안내). `version`·`validate`·`migrate`와 원천을 읽지 않는 도움 명령(`lang`·`locale`·`interview`·`activate`, 사용법 출력)은 그대로 돈다. `validate`는 `VER-V3-MIGRATE` 하나를 낸다. v2·v1은 예전처럼 고정 bridge(v0.6.14, v0.5.21)로 먼저 v3까지 간다.
+- 번들만 바꿔서는 원천이 전환되지 않는다. 전환 전에는 원천에서 답이 나오지 않는다. 절차는 UPGRADING.md에 있다.
+- 폐기: 자료 원문 구간 답변(`answer_basis`), `displace`, search protocol 1의 fragment packet, `search --open`·`--audit`. capability에서 `displaced`가 빠지고 `current-truth`가 추가됐다.
+- 템플릿은 `version: 4`다. init이 상태 파일 셋(`conflicts.json`·`id-sequences.json`·`currency-review.json`)을 만든다. 카드 템플릿은 본문 없는 모양이고, `truth-change.json`이 change 파일 예시다.
+- context digest가 schema와 함께 바뀌므로, 전환한 원천의 consecrate된 문서 seal은 모두 stale이 된다. 다시 review한 뒤 consecrate한다.
+
+**마지막 runtime 수정(P4 검토).**
+- 버전 표기는 정규 정수만 읽는다. `03`·`04`는 판독 불가이고, gate·validate·실행 명세·migrate가 같은 답을 낸다.
+- 지원 상한은 runtime 상수 4다. 원천 `.weavedoc/schema`의 `schema.version`은 설명 필드이고, 상한을 올리거나 내리지 않는다.
+- truth apply marker는 계획 파일과 같은 경로 경계를 지난다.
+- 모든 state writer(`alloc`·`conflict add/remove`·`propagate`·`truth apply`·`migrate`)는 첫 부수 효과 전에 `.weavedoc-state`가 원천 안에 있고 symlink·junction이 아님을 확인한다(WD-IO-001).
+- 근거 자료를 읽지 못하면 seal을 "확인하지 못함"으로 센다. 자료의 생애 단계만 context digest에 넣는다. 닫히지 않은 frontmatter 목록은 `FM-LIST-UNCLOSED`다. `impact`는 철회된 정정을 남긴다.
+
+**스킬 머리말이 YAML로 읽히지 않았다(ISSUE-13).** `weavedoc-gather`·`weavedoc-review`의 `description`이 따옴표 없는 글 안에 `: `를 담고 있어, 엄격한 YAML 파서(Hammoc 팔레트의 js-yaml 등)가 머리말 전체를 읽지 못했다. 두 harness 모두 `: `를 없앤 문구로 고쳤고, doccheck가 모든 스킬의 따옴표 없는 `description`에 `: `가 다시 들어오면 실패한다.
+
+**검사.** 출고 트리(runtime fingerprint `557ca43058e0`)에서 Linux 컨테이너(Node 20) 전체 회귀 718/718, doccheck, `shellcheck --severity=error`를 통과했다. 새 property suite(current-truth, e2e, p3fix, p4fix, truth-model, truth-apply, truth-apply-atomic, migrate, v4-rulings 등)는 Windows Node 22와 Linux Node 18에서 돌렸다. 0.11의 fragment·displace 회귀는 schema 4로 옮기거나 명시적 거절 검사로 바꿨다. 지운 방어는 대체 보증과 함께 기록했다(`docs/design/current-truth-implementation-2026-11-16.md`).
+
+**실측 비교 — 미완료.** 설계는 `docs/design/current-truth-benchmark-2026-11-17.md`다.
+- **모델 없는 측정**(합성 IO fixture, 같은 현재 집합). 일치하는 사실이 있는 고정 질의 네 개에서 0.12(B0)의 search packet bytes는 0.11(A)의 약 29–37%(사실 수를 40·400·4000으로 늘린 축)와 약 47–48%(사실 40, 원문을 10배·100배로 늘린 축)였다. 일치하는 사실이 없는 다섯 번째 질의에서는 거꾸로 B0가 920–924 bytes로 A의 722–728 bytes보다 컸다. 반대로 runtime이 매 질의 읽는 데이터는 사실 400·4000개에서 약 1.7배 많았고 더 느렸다(근거 revision 확인 비용). 이력은 읽지 않았다. 이것은 runtime 출력·IO의 크기이고 모델 토큰이나 비용이 아니다.
+- **모델 실측**. 준비 단계(구축·전환·정리·갱신)만 일부 진행했고, 0.12 쪽 T1 갱신이 임시 경로 규칙을 벗어난 출력 요청으로 두 번 중단됐다. 질문·plan 실행은 0회다. 준비 13회 중 사용량이 완전한 9회의 합은 8,659,887 tokens이고, 정확한 전체 합계·표시 금액 합계·청구액은 미상이다. 이 중단은 runtime 결함이나 답변 품질 실패를 입증하지 않으며, 반대로 개선을 입증하지도 않는다.
+
+## 0.11.0
+
+**모든 사실을 먼저 카드로 뽑아야 원천을 쓸 수 있었다.** 자료가 들어오면 map이 전체를 카드로 추출하고 verify가 그 카드를 검증해야 질문에 답할 수 있었다. 같은 자료로 잰 비용의 대부분이 이 선행 정제였고(아래 비교), 카드로 뽑히지 않은 문장은 아무도 답에 쓸 수 없었다. 반대로 원문을 그냥 검색해 답하게 하면, 사용자가 이미 기각하거나 정정한 문장이 원문에 남아 있어 다시 답으로 돌아온다.
+
+**처방 — 새 자료는 원문 구간으로 답하고, 판정·정정·철회의 현재 효력은 검색 순위와 상관없이 기계가 적용하며, 카드는 출력이 쓰는 사실만 만든다.** 설계는 `docs/design/rag-mine-plan-2026-11-07.md`, 단계별 기록과 측정은 `docs/design/rag-mine-implementation-2026-11-07.md`에 있다.
+- **원문 구간과 주소.** converted.md를 제목 경로·문단·표 행·코드 블록·메모 단위로 계산해 나눈다(저장하지 않음). 주소는 자료 · revision(`matDigest`) · 제목 경로 · 발생 순서 · 정확한 바이트 해시이고, 인용 형식은 `m002@1ae897da:L28#3c1f0a9e`다. revision이 바뀐 인용은 새 위치에 자동으로 다시 묶지 않는다.
+- **답변 자격과 추출 모드를 나눴다.** 자료 frontmatter `answer_basis: fragments`(gather가 새 자료에만 쓴다. 없으면 카드로만 답함)와 coverage `- mode: full|selected`(map만 쓴다)다. 기존 자료는 지금처럼 카드로만 답한다.
+- **판정의 현재 효력.** 사용자가 기각한 원문 구간은 `truths/verify.md` `## Adjudications`의 `[displaced]` 줄로 남는다. 쓰는 것은 `weavedoc displace`뿐이다. 해제는 `[released]`, 다시 묶기는 `rebinds:`로 한다. 이 줄은 attest나 verify 회차가 아니라 자료 revision과 구간 바이트에 묶이므로, verify 전에도 쓸 수 있다(파일이 없으면 `status: not-run` · `round: 0` · 빈 `verified_at`으로 만든다). `conflict remove`는 fragments 자료에서 진 구간이 기록되기 전에는 충돌을 지우지 않는다. `weavedoc effects`가 철회·`corrects`·displaced를 한 리더로 보여 준다.
+- **`weavedoc search`(protocol 1).** 카드와 원문 구간을 한 근거 packet으로 돌려준다. 색인·DB 없이 현재 파일을 읽고, 질의어 BM25(한글 2-gram, 구 단위 term)를 쓴다. 각 구간에는 현재 효력, 그 구간을 인용하는 카드, 열린 충돌, 판정 줄, 표 머리말·이웃·메모 문맥, 자료 라벨이 붙는다. 순위만 싣고 점수는 싣지 않는다. 읽는 동안 원천이 바뀌면 한 번 다시 읽고, 또 바뀌면 거부한다. 임베딩은 선택이다. `.weavedoc-retrieval.json`(config.yaml 밖)에 외부 명령 하나를 설정하고, `.weavedoc-cache/`에 내용 주소 캐시를 두며, 벡터는 정확히 훑는다. 채우는 일은 `search --prepare`만 한다.
+- **RAG ask와 선택 map.** ask는 `search`로 찾고, `may_answer` 구간을 "자료 원문 — 카드 아님"으로 인용해 답한다. 0건은 "이번 검색에서 근거를 찾지 못했다"이다. map은 요청받은 사실만 카드로 만드는 selected 모드가 있다. 문서는 계속 카드만 인용하며, 문서가 쓰는 사실을 선택 map으로 먼저 카드화한다.
+- **자료 단위 전파 `weavedoc propagate`.** 카드를 만들지 않는 새 자료도 문서를 stale로 표시한다. 인용 근거가 바뀌면 certain, 새 자료나 재변환이면 나머지 문서를 impact unknown으로 표시한다. 검색은 재검토 순서만 정한다. gather가 같은 세션에서 map의 전파 전용 동작으로 넘긴다. 기록(`.weavedoc-state/propagation.json`)은 마지막에 쓰므로 중단되어도 다시 실행하면 이어진다.
+- census · status · gaps는 답변 자격과 추출 모드를 따로 세고, fragments 자료의 "카드 없음"을 할 일로 세지 않는다. 카드 전용 원천의 출력은 그대로다. capabilities: `displaced search selected-map propagate`. 포인터 세 개의 조회 안내는 `search`로 바꿨다.
+
+**비교 시험(같은 고정 코퍼스, `claude-opus-5-5` · effort high, 질문당 $0.60 상한).** 기본 자료 8건 · 질문 30개 · 사용자 판정 대본 · 추가 자료 3건 · 문서 절 1개다. 정답표는 독립 작성자가 시스템 출력 전에 봉인했다. A = 0.10.1, B = 이 버전, C = 매 질문 전체 읽기.
+
+| | 총 토큰 | 표시 비용 | 30문항 정답(yes/partial/no) | 함정 값 재등장 | 문서 절 필수 사실 |
+|---|---|---|---|---|---|
+| A | 30.4M | $32.06 | 27 / 3 / 0 | 0 | 7/8 |
+| B-lex | 24.2M | $25.15 | 28 / 2 / 0 | 0 | 6/8 |
+| B-hybrid | 25.2M | $23.82 | 26 / 4 / 0 | 0 | 6/8(같은 문서) |
+| C | 3.4M | $8.76 | 30 / 0 / 0 | 0 | 7/8 |
+
+- 문서 절까지 포함한 전체 작업량은 A 30.4M → B-lex 24.2M(−20.6%), B-hybrid 25.2M(−17.3%)다. 구축 + 판정 대본 + 추가 자료 비용은 A 18.2M, B 8.4M(−54%)이다. 질문당 비용은 A 240,607, B-lex 243,663, B-hybrid 276,353, C 약 0.10M 토큰으로, B가 A보다 조금 높다. **"구축 + 고정 질의 묶음 50% 이상 절감"이라는 실험 합격선은 넘지 못했다**(A 25.4M → B-lex 15.7M, −38%). 문서 절은 B가 더 비쌌다(A 5.1M, B 8.5M — 카드 27장의 선택 map 포함).
+- 작은 원천(31 KB)에서는 C가 가장 싸고 정확했다. 이 크기에서는 검색 자체의 이득이 없고, B의 이득은 선행 추출·검증을 건너뛴 데서만 나온다.
+- 검색 회수(제품 `search`, 질문 원문 그대로, 근거 53개): lexical은 5위 안 27 · 20위 안 34, hybrid(multilingual-e5-small)는 29 · 36이다. 지연 중앙값은 0.6 s와 2.6 s다. 우회 표현으로 쓰인 규칙(Q09)은 두 방식 모두 20위 안에 없었다. 답변 품질에서 hybrid의 이득은 보이지 않았다.
+- 큰 원천 사본(카드 2,617장, 질문 5개): A 1.24M, B 1.19M, 둘 다 5/5.
+- 품질: B-lex 30문항은 A보다 중요 근거 누락·오인용이 늘지 않았다. B-hybrid는 오인용 1건이다. 문서 절은 B 6/8 대 A 7/8이고, 두 쪽 모두 review를 통과하지 못했다(refine·consecrate는 실행하지 않음).
+- B에서 드러난 한계 두 가지: 대화 속 정정 자료에 gather가 `corrects`를 달지 않아 옛 값이 효력을 잃지 않았다(답은 두 값을 양쪽으로 보여 줌, 함정은 아님). 정정이 절 단위라 절 안의 한 항목만 고친 정정이 절 전체를 덮었다.
+
+**콜드 검토(Codex, 핑퐁 1차).** R1~R9 아홉 건과 R2 잔여 사례를 모두 재현하고 고쳤다(`docs/design/rag-mine-code-review-2026-11-07.md`).
+- R1: 무관한 카드의 `corroborated_by`가 충돌 후보를 처리된 것으로 만들었다.
+- R2: release 뒤 같은 구간을 다시 기각한 판정이 "이미 기록됨"으로 사라졌다. 전파도 해제를 보지 못했다.
+- R3: `collected`/`retracted`에서 활성으로 바뀌는 자료가 전파되지 않았다.
+- R4: `search --open`이 같은 절의 배제된 구간을 효력 표시 없이 내놓았다.
+- R5: 검증 원장이 읽기 snapshot에 없었다.
+- R6: 두 번째 stale 사유의 구분 기호가 UTF-8을 깨뜨렸다.
+- R7: 사용자의 대화 정정이 옛 원문 줄에 효력을 남기지 않았다. 이제 gather가 정확한 옛 줄을 넘기고, map이 전파 전에 `weavedoc displace`로 적용한다.
+- 2·3차: 같은 구간을 release하면서 판정도 하는 입력 파일은 쓰기 전에 통째로 거부한다(두 번의 별도 호출로 — 혼합 파일을 다시 적용하면 전이를 또 쓰기 때문, R2 최종). 순수 배치 안의 반복은 한 줄만 쓴다. 임베딩 유사도는 실제 cosine으로 계산하고 0 벡터는 제외한다(R8). 캐시 벡터도 새 벡터와 같은 자격(유한한 숫자, 0이 아닌 길이, 단위 길이)을 갖춰야 읽힌다(R9).
+- 원래 P5 수치는 바꾸지 않았다. R7은 P5-B의 "대화 정정 전" 상태를 복제한 별도 사례에서 Q24가 정답이 되는 것을 확인했다.
+
+**ISSUE-12 — search 패킷의 판정이 공용 판독기와 갈리던 여섯 곳(태그 전, Hammoc 지원 작업에서 넘어옴).** 원인·재현·검사는 `docs/design/issue-12-implementation-2026-11-09.md`에 있다.
+- **검증 판정을 하나로.** `verify.mjs`의 `ledgerDeadState`·`ledgerUnitState`를 search·scope·status가 함께 쓴다. 읽지 못하는 원장이나 식별자 없는 행이 있는 원장은 모든 단위를 `unknown`으로 읽는다. 이긴 행의 판정 단어가 허용 목록 밖이면 검증이 아니다. 과거 행의 오타(`oddWords`)는 뒤의 정상 행이 복구한 단위를 무효로 만들지 않는다.
+- **판정 기록을 읽지 못하면 효력 미확인.** verify.md가 정말 없을 때만 정상 미실행이다. 있는 파일은 `## Adjudications` 절이 하나 이상 있고(회차마다 하나씩 여러 개도 된다. 빈 절은 "아직 판정 없음"이다) Markdown 스캔에 손상이 없어야 온전히 읽은 것이다. 그래서 있는데 읽지 못하거나, 비었거나, 판정 절이 없거나, 닫히지 않은 frontmatter·주석·코드 펜스가 뒤의 줄을 가리거나, 절 계약이 깨졌거나, `## Adjudications` 밖에 살아 있는 `[displaced]`/`[released]` 줄이 있으면 `readable: false`다(Codex 1차 검토 R1이 앞의 세 경우를 찾았다). 이 경우와 형식이 깨진 효과 줄이 있는 경우에는 모든 구간이 `may_answer: false`가 된다. validate는 절 밖 줄을 `ADJ-EFFECT-MALFORMED`로 막고, `displace`와 `propagate`(`--check` 포함)는 거절한다.
+- **읽기 snapshot에 모든 카드.** 순위 계산에 쓴 카드 파일을 모두 지문에 넣는다. 읽지 못한 카드는 읽지 못한 것으로 기록한다. 결과 밖 카드가 바뀌거나, 읽지 못하던 카드가 읽히게 되면 한 번 다시 읽고, 또 바뀌면 거절한다.
+- **충돌 원장을 읽지 못하면 거절.** `conflicts.json`이 없거나, 읽지 못하거나, 파서가 거부하면 search는 `ok:false`(`error: "conflicts-unreadable"`)로 거절한다. 충돌 0건으로 읽지 않는다. 사람용 출력도 같은 문장으로 거절한다(전에는 `changed`만 가정했다).
+- **`[record]`의 상대 카드.** 순위와 상관없이 같은 `emitCard` 경로로 붙는다. 출처·본문·검증·판정 줄이 그대로 실리고, 연쇄는 끝까지 따라가며 순환이 있어도 카드마다 한 번만 낸다.
+- **이름은 경로 성분 하나.** POSIX에서는 백슬래시를 구분자로 바꾸지 않는다. `materialIds`·`docIds`와 ID resolver(`tfileFor`·`mdirFor`·`unitDigest`·`mtitle`·`docDraftPath`·`docFinalPath`)는 성분 하나인 이름만 받는다. validate는 걸러진 항목을 새 코드 `ENTRY-NAME`으로 알린다. schema의 `verify.ledger.file`·`intake.ledger.file`도 파일 이름 하나여야 한다(`/`·`\`·`:`·`.`·`..` 거부). 잘못된 값이면 기본 원장으로 바꾸지 않는다. validate는 `SCHEMA-UNREADABLE`로 판정을 멈추고, 다른 명령은 version gate에서 아무것도 열기 전에 거절한다(exit 2). Linux 컨테이너에서 수정 전 런타임은 원천 밖 `converted.md` 본문을 검색 결과로 냈고 원천 밖 `plan.md`를 stale로 고쳤다. 수정 후에는 둘 다 일어나지 않는다. 쓰기 경계 검사(`requireInsideRoot`)의 realpath 비교도 같은 `fwd`를 쓴다.
+
+**Hammoc 연동 변경(ISSUE-12).** Hammoc이 베껴 쓰는 함수 중 의미가 바뀐 것은 `mine.mjs`의 `fwd`/`join`뿐이다. `read.mjs` `cfgPath`/`loadSchema`, `markdown-scan.mjs` `maskComments`/`headingOf`는 바뀌지 않았다.
+- `fwd` — 옛 규칙: 모든 OS에서 `p.replace(/\\/g, '/')`. 새 규칙: `process.platform === 'win32'`일 때만 그 치환을 하고, 다른 OS에서는 입력을 그대로 돌려준다. `join(...p)`는 여전히 `fwd(path.join(...p))`다. 따라서 Windows에서는 같고, POSIX에서는 `path.posix.join`과 같다(`..` 정규화와 절대 경로 결합은 그대로).
+- 새 export: `mine.mjs` `isOneName`(빈 문자열·`.`·`..`·`/`·`\`·NUL 거부), `ledgerNameFaults`, `oddEntries`. `verify.mjs` `ledgerDeadState`, `ledgerUnitState`, `isLedgerVerdict`. `current-effect.mjs` `effectsKnown`. `m.ledgerFile()`/`m.intakeFile()`는 이름이 잘못됐으면 값을 돌려주지 않고 throw한다.
+- `effects --json`: `outside_section`(절 밖 효과 줄의 줄 번호 목록)이 추가됐다. `readable`의 새 규칙: 파일이 없으면(ENOENT) `true`다. 파일이 있으면 읽을 수 있고, `verify.sections` 계약이 유효하고, `## Adjudications` 절이 1개 이상이고, 스캔 진단(닫히지 않은 frontmatter·주석·펜스)이 없고, 절 밖 효과 줄이 없을 때만 `true`다. 옛 규칙은 "파일이 없거나, 읽히고 계약이 유효하면 `true`"였다(절 0개·스캔 손상도 `true`).
+- `propagate --check --json`·`propagate --json`: 판정 기록을 온전히 읽지 못하면 `{"output_schema_version":1,"ok":false,"error":"truths/verify.md's rulings cannot be read whole (…) …"}`, exit 1이다. 기존 기록 파싱 실패와 같은 모양이고, 기록과 plan.md는 쓰지 않는다.
+- `search --json`(protocol 1 유지): 최상위 `effects: {known, readable, malformed, outside_section}`가 추가됐다(`--open` 결과에도). `known: false`이면 모든 구간의 `effect.may_answer`가 `false`이고, 라벨은 `rulings unreadable — current effect unknown` 또는 `a ruling line is malformed — current effect unknown`이다. 순위 밖 카드의 `lanes`는 `{linked: true, via: "fragment"}` 또는 `{linked: true, via: "record", with: "<tNNN>"}`다. `[record]` 상대 카드가 `truths`에 더해진다. `verification`·`material.conversion`의 새 값은 `unknown (ledger holds a row with no id)`와 `unknown (ledger verdict '<word>' is not a verdict)`다. 새 거절 `{"protocol":1,"command":"search","ok":false,"query":…,"error":"conflicts-unreadable","message":…}`(exit 1, `changed` 없음)이 생겼다. `corpus.fingerprint`는 이제 모든 카드 파일을 덮으므로, 같은 원천이라도 값이 전과 다르다. `material` 객체와 `conflicts[].candidates[]`의 `claim · source · location · quote` 모양은 그대로다.
+- schema 원장 이름이 잘못되면 version gate를 적용하는 일반 명령이 stderr에 `weavedoc: .weavedoc/schema <key> '<value>' is not one file name …`를 쓰고 exit 2로 끝난다. 원천을 판정하지 않는 `version`·`lang`·`locale`·`interview`는 이 gate의 예외다. validate는 `SCHEMA-UNREADABLE`, exit 1이다. 새 validate 코드는 `ENTRY-NAME`(problem)이다.
+
+**회귀 케이스.** 새 property 시험 다섯 개가 meta 케이스로 들어갔다. `rag-contract`(13/99), `rag-search`(9/78), `rag-mode`(6/45), `rag-propagate`(5/37), `rag-integrity`(7/96 — ISSUE-12. 플랫폼 묶음은 이 수에 넣지 않고 Windows 4 · POSIX 7로 따로 센다)이고, 검토 수정의 회귀를 포함한다. 기존 케이스 중 다음을 새 계약에 맞게 고쳤다: card-vs-line ask 모양(기존 카드도 후보), capabilities, 소비자 포인터 조회 줄(`search`), doccheck의 포인터 규칙.
+
+**schema.** v3를 유지하고 추가만 했다(`answer_basis`, `coverage.mode.enum`, `not-run`, plan의 `stale_reason`). `contextDigest`는 schema 전체를 해시하므로 봉인된 final은 다시 리뷰해야 한다. 이번 변경 시점에 확인한 프로젝트 세 곳에는 봉인된 final이 없었다. 새 기능과 형식 추가가 있으므로 minor다.
+
 ## 0.10.1
 
 **init 설문이 아무 단계도 읽지 않는 값을 물었다.** 0.9.0에서 verify가 단계마다 한 번으로 바뀌면서 `verify:` 아래 키(strength · max_rounds · repeat · scale)를 읽지 않게 됐다. 그런데 init의 고정 설문(런타임의 `weavedoc interview`)은 여전히 verify 강도를 묻고, 규모 질문은 "검증과 리뷰"의 규모를 물었다. 사용자는 아무 효과가 없는 결정을 내리고 있었다. conflicts 질문의 선택지 설명도 0.9.0 이전의 뜻(값 · 날짜 · 수치 대조 / 같은 주제끼리 대조)으로 남아 있었다. 0.9.0이 Known issue로 남긴 것이다.

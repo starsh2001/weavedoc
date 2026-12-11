@@ -13,9 +13,12 @@
 // The runtime's own supported range — deliberately NOT `schema.version` from the mine's schema.
 // Conflating "what this runtime can read" with "what this mine declares" is how a mine's own file
 // gets to certify itself; the plan names them as two values and this is where they stay apart.
-export const ARTIFACT_FLOOR = 3
-export const ARTIFACT_MAX = 3
-export const SUPPORTED_ARTIFACT_VERSIONS = [3]
+// 0.12.0 (current-truth plan §6–§7, P4 gate): the runtime reads and writes schema 4 only. A v3 mine is
+// below the floor and is refused toward THIS runtime's own `migrate v4` (no bridge: the pinned
+// bridges below stop at v3) — the property driver pins the set.
+export const ARTIFACT_FLOOR = 4
+export const ARTIFACT_MAX = 4
+export const SUPPORTED_ARTIFACT_VERSIONS = [4]
 
 // The one v1 runtime a below-floor mine is sent to. Pinned as a commit, not a moving branch: a
 // bridge whose bytes drift is not a bridge.
@@ -39,7 +42,9 @@ export const V2_BRIDGE = { tag: 'v0.6.14', commit: 'ccdd8f8' }
 // the negotiation spec and the two bridge pins above — the rules the production gates hand-carry,
 // stated once in executable form.)
 
-const isInt = s => typeof s === 'string' && s !== '' && /^[0-9]+$/.test(s)
+// a CANONICAL integer (Codex P4 review R1): digits, no sign, no leading zero — the production gates'
+// reading; `03` is not a spelling of 3 here, because the migrator and the hook gate read the bytes
+const isInt = s => typeof s === 'string' && /^(0|[1-9][0-9]*)$/.test(s)
 
 // Version negotiation is TOTAL in both directions and picks no winner. project.md and config.yaml
 // are two records of one fact; when they disagree neither is authority, because a runtime that
@@ -63,9 +68,12 @@ export function resolveArtifactVersion (projectVersion, configVersion) {
     // user to upgrade the runtime when what they need is to migrate the mine. The two hops below
     // the floor are themselves different events: a v2 mine takes the pinned v2→v3 bridge, a v1
     // mine takes the older bridge runtime to v2 first.
-    const detail = v === 2
-      ? `this mine declares artifact version 2; this runtime reads only ${ARTIFACT_MAX}. Migrate with the pinned bridge runtime ${V2_BRIDGE.tag} (${V2_BRIDGE.commit}) — the last bundle carrying the v2→v3 migrator`
-      : `this mine declares artifact version ${v}; this runtime reads only ${ARTIFACT_MAX}. Migrate it to 2 first with the pinned bridge runtime ${V1_BRIDGE.tag} (${V1_BRIDGE.commit}), then to 3 with ${V2_BRIDGE.tag} (${V2_BRIDGE.commit})`
+    // v3 is one hop below, and the hop is this runtime's own command — never a bridge checkout.
+    const detail = v === 3
+      ? `this mine declares artifact version 3; this runtime reads only ${ARTIFACT_MAX}. Move it with this runtime's 'migrate v4' (--check, then --apply; --rollback restores the v3 bytes)`
+      : v === 2
+        ? `this mine declares artifact version 2; this runtime reads only ${ARTIFACT_MAX}. Migrate with the pinned bridge runtime ${V2_BRIDGE.tag} (${V2_BRIDGE.commit}) — the last bundle carrying the v2→v3 migrator — then with this runtime's 'migrate v4'`
+        : `this mine declares artifact version ${v}; this runtime reads only ${ARTIFACT_MAX}. Migrate it to 2 first with the pinned bridge runtime ${V1_BRIDGE.tag} (${V1_BRIDGE.commit}), then to 3 with ${V2_BRIDGE.tag} (${V2_BRIDGE.commit}), then with this runtime's 'migrate v4'`
     return { ok: false, code: 'VERSION-BELOW-FLOOR', reason: 'below-floor', detail, version: null }
   }
   if (v > ARTIFACT_MAX) {

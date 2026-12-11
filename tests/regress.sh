@@ -305,10 +305,12 @@ in_findings() {
 }
 mkscale() { # deterministic 8-material · 60-truth mine — the scale where spawn regressions show.
   # The minimal fixture's 1-truth loops spawn a few dozen processes and hide an O(N) spawn
-  # regression completely (field report 2026-08-03, P1). Every truth quotes its source line
+  # regression completely (field report 2026-08-03, P1). Every fact quotes its source line
   # verbatim so the seal check does real substring work. No documents: the spawn hotspots under
   # measure are the materials/truths loops, and a doc would only add unrelated gate output.
-  local M=8 T=60 mi ti mid tid line
+  # v4 port (0.12.0): the 60 facts are written by ONE truth apply (cards, evidence, history, change log),
+  # the way map writes a batch; the allocator is set to grant them first.
+  local M=8 T=60 mi ti mid line
   rm -rf "$W/materials" "$W/truths" "$W/documents"
   mkdir -p "$W/materials" "$W/truths" "$W/documents"
   printf '# 자료 목록\n\n| id | 제목 | 역할 | 상태 |\n|---|---|---|---|\n' > "$W/catalog.md"
@@ -327,15 +329,11 @@ mkscale() { # deterministic 8-material · 60-truth mine — the scale where spaw
     printf '\n' >> "$W/truths/coverage.md"
   done
   printf '# 변경 로그\n\n' > "$W/truths/changelog.md"
-  for (( ti=1; ti<=T; ti++ )); do
-    printf -v tid 't%03d' "$ti"
-    mi=$(( (ti - 1) % M + 1 )); printf -v mid 'm%03d' "$mi"
-    line=$(( (ti - 1) / M + 1 ))
-    printf -- '---\nid: %s\nclaim: "자료%d의 조항 %d이 유효하다"\nsource: %s\nlocation: "제%d조"\ntags: [스케일, 조항%d]\nprovenance: stated\n---\n\n제%d조 자료%d의 조항 %d은 유효하다.\n' \
-      "$tid" "$mi" "$line" "$mid" "$line" "$line" "$line" "$mi" "$line" > "$W/truths/$tid.md"
-    printf -- '- added: %s (2026-07-30)\n' "$tid" >> "$W/truths/changelog.md"
-  done
+  for (( ti=1; ti<=T; ti++ )); do printf -- '- added: t%03d (2026-07-30)\n' "$ti" >> "$W/truths/changelog.md"; done
   printf -- '---\nstatus: passed\nround: 1\nverified_at: 2026-07-30\n---\n\n## Verified units\n\n## Adjudications\n\n## Human queue\n' > "$W/truths/verify.md"
+  printf '{\n  "version": 1,\n  "next": {\n    "conflict": 1,\n    "material": %d,\n    "truth": %d\n  }\n}\n' "$((M+1))" "$((T+1))" > "$W/.weavedoc-state/id-sequences.json"
+  node -e 'const [M,T,f]=[+process.argv[1],+process.argv[2],process.argv[3]];const ops=[];for(let ti=1;ti<=T;ti++){const mi=(ti-1)%M+1,line=Math.floor((ti-1)/M)+1;const id="t"+String(ti).padStart(3,"0"),mid="m"+String(mi).padStart(3,"0");ops.push({op:"put",truth:id,expect:"absent",card:{claim:`자료${mi}의 조항 ${line}이 유효하다`,tags:["스케일",`조항${line}`]},evidence:[{role:"primary",material:mid,location:`제${line}조`,quote:`제${line}조 자료${mi}의 조항 ${line}은 유효하다.`}]})}require("fs").writeFileSync(f,JSON.stringify({key:"fixture:mkscale",reason:"fixture: the scale mine",ops}))' "$M" "$T" "$WORK/mkscale-$CASE.json"
+  ( cd "$W" && "${WDRUN[@]}" truth apply "$WORK/mkscale-$CASE.json" >/dev/null 2>&1 ) || bad "mkscale: truth apply refused: $( cd "$W" && "${WDRUN[@]}" truth apply "$WORK/mkscale-$CASE.json" 2>&1 | head -3 )"
   ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 ) || bad "mkscale: reindex failed"
   mint
 }
@@ -346,11 +344,7 @@ pass_locale_emoji_claim() {
   # a session-locale change). Content-parsing awks are byte-pinned (LC_ALL=C) now; the same
   # mine must validate identically under both locales. A missing ko_KR locale degrades to C
   # behaviour, so the case cannot false-fail where the locale is not generated.
-  printf -- '---\nid: t002\nclaim: "품질 심사 — 🔴 즉시 수정, 🟡 확인 필요, 🟢 통과"\nsource: m001\ntags: [위약]\nprovenance: stated\n---\n\n제7조 위약금은 계약금액의 10%%로 한다.\n' > "$W/truths/t002.md"
-  printf -- '\n- 심사: t002\n' >> "$W/truths/coverage.md"
-  printf -- '- added: t002 (2026-07-30)\n' >> "$W/truths/changelog.md"
-  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
-  mint
+  v4card "품질 심사 — 🔴 즉시 수정, 🟡 확인 필요, 🟢 통과" 위약 "제7조" "제7조 위약금은 계약금액의 10%로 한다." || return
   OUT=$( ( cd "$W" && LC_ALL= LANG=ko_KR.UTF-8 $TO "${WDRUN[@]}" validate ) 2>&1 ); RC=$?
   expect_pass
   OUT=$( ( cd "$W" && LC_ALL=C $TO "${WDRUN[@]}" validate ) 2>&1 ); RC=$?
@@ -385,25 +379,25 @@ $sk_"; RC=0
   ok
 }
 acct_pull_table_preview_counts() {
-  # D2 (field report): a table-bodied truth previewed as its header row alone — a reviewer
-  # decided "the mine has no runtime lengths" while every length sat in the table body. The
-  # preview now says it is a table and how big.
-  printf -- '---\nid: t002\nclaim: "수록곡 길이 표"\nsource: m001\ntags: [위약]\nprovenance: stated\n---\n\n| # | 곡 | 길이 |\n|---|---|---|\n| 1 | 서곡 | 3:10 |\n| 2 | 종곡 | 4:02 |\n' > "$W/truths/t002.md"
-  printf '\n- 표: t002\n' >> "$W/truths/coverage.md"
-  printf -- '- added: t002 (2026-07-30)\n' >> "$W/truths/changelog.md"
-  vrun reindex
+  # D2 (field report): a table-quoting fact previewed as its header row alone — a reviewer decided
+  # "the mine has no runtime lengths" while every length sat in the table. v4 port: pull answers from
+  # the claim; the grounding rows are one audit read away, every row of them.
+  printf -- '\n## 수록곡\n\n| # | 곡 | 길이 |\n|---|---|---|\n| 1 | 서곡 | 3:10 |\n| 2 | 종곡 | 4:02 |\n' >> "$W/materials/m001/converted.md"
+  rebind1 || return
+  v4card "수록곡 길이 표" 위약 "§수록곡" $'| 1 | 서곡 | 3:10 |\n| 2 | 종곡 | 4:02 |' || return
   vrun pull 수록곡
-  expect_has "표 4행"
-  expect_has "| # | 곡 | 길이 |"
+  expect_has "$NEWID: 수록곡 길이 표"
+  vrun truth evidence "$NEWID"
+  expect_has "| 1 | 서곡 | 3:10 |"
+  expect_has "| 2 | 종곡 | 4:02 |"
 }
-mkplanstage() { # m002 (stage: plan) + t002 derived from it, with as_of — the label-bearing shape
+mkplanstage() { # m002 (stage: plan) + a fact derived from it, with as_of — the label-bearing shape
   mkdir -p "$W/materials/m002"
   printf -- '---\nid: m002\ntitle: 기획서\norigin: file\nrole: 계약서\ntopics: [기획]\nformat: md\nsource_path: inbox/plan.md\nadded: 2026-07-01\nstatus: converted\nstage: plan\nsummary: 계획 단계 자료.\n---\n\n# 기획서\n\n6곡 앨범을 계획한다.\n' > "$W/materials/m002/converted.md"
   printf '| m002 | 기획서 | 계약서 | converted |\n' >> "$W/catalog.md"
-  printf -- '---\nid: t002\nclaim: "앨범은 6곡으로 계획되었다"\nsource: m002\ntags: [음악]\nprovenance: derived\nderived_from: [m002]\nassumptions: [발매 전 변경 가능]\nas_of: 2026-07-01\n---\n\n6곡 앨범을 계획한다.\n' > "$W/truths/t002.md"
-  printf '\n## m002\n\n- 계획: t002\n' >> "$W/truths/coverage.md"
-  printf -- '- added: t002 (2026-07-30)\n' >> "$W/truths/changelog.md"
-  mint
+  v4card "앨범은 6곡으로 계획되었다" 음악 "§기획서" "6곡 앨범을 계획한다." m002 '{"provenance":"derived","derived_from":["m002"],"assumptions":["발매 전 변경 가능"],"as_of":"2026-07-01"}' || return
+  printf '\n## m002\n\n- 계획: %s\n' "$NEWID" >> "$W/truths/coverage.md"
+  mint   # m002 was minted by hand: the allocator must stand above it
 }
 acct_tree_carries_labels() {
   # D1 (field report): pull attached PLAN-STAGE/as_of/DERIVED while index.md/tree.md carried
@@ -428,32 +422,23 @@ acct_pull_index_labels_agree() {
   expect_has "[PLAN-STAGE SOURCE — never evidence of use]"
   expect_has "(as_of: 2026-07-01)"
   vrun pull evidence
-  expect_has "no matches"
+  expect_has "(none) — that is not proof the mine lacks it"
 }
 acct_pull_body_merges_with_index() {
-  # Field report 2026-09-22: `pull "With Your Smile"` returned the 7 cards naming the song in a
-  # claim or tag and dropped the card whose BODY carries the principle the song is about. The body
-  # scan was a FALLBACK, so a single index hit ended the search and the miss was silent — and no
-  # tag could have revealed it, because the behaviour was correct per spec. Both halves run now:
-  # index hits first (the stronger match keeps its position), body-only hits below and labelled,
-  # deduped so a card matching both is counted once.
+  # 0.11 (field report 2026-09-22): pull dropped the card whose BODY carried the term, so the body was
+  # searched beside the index. v4 port: a fact's quote is its grounding, not a second answer — pull
+  # answers from the current fact (claim, tags, meaning fields) and a term that sits ONLY in a quote is
+  # no fact hit; the audit search (`search --sources`) finds it as a cleanup lead, labelled so.
   mkplanstage
-  printf -- '---\nid: t003\nclaim: "계획은 6곡 규모다"\nsource: m002\ntags: [기획]\nprovenance: stated\n---\n\n6곡 앨범을 계획한다.\n' > "$W/truths/t003.md"
-  printf -- '- 규모: t003\n' >> "$W/truths/coverage.md"
-  printf -- '- added: t003 (2026-07-30)\n' >> "$W/truths/changelog.md"
-  vrun reindex
-  vrun pull 앨범
+  v4card "계획은 소규모 앨범이다" 기획 "§기획서" "6곡 앨범을 계획한다." m002 || return
+  printf -- '- 규모: %s\n' "$NEWID" >> "$W/truths/coverage.md"
+  vrun pull 6곡
   expect_pass
   expect_has "t002"
-  expect_has "[PLAN-STAGE SOURCE — never evidence of use]"
-  expect_has "the term is in the card BODY"
-  expect_has "t003"
-  expect_has "— 2 truth(s)"
-  # The stale-index guard is tested on INDEX hits alone: body matches come from truthFiles() and
-  # therefore always exist, so a merged emptiness check would let one mask a stale index.
-  rm "$W/truths/t002.md"
-  vrun pull 앨범
-  expect_block "stale index"
+  expect_hasnt "$NEWID"
+  vrun search --sources 6곡
+  expect_has "$NEWID"
+  expect_has "cleanup lead"
 }
 acct_scale_snapshot() {
   # Field-report P1 contract, mechanized: the fold must produce the SAME verdicts at scale.
@@ -467,19 +452,28 @@ acct_scale_snapshot() {
   expect_has "truths     60 live · 0 verified (digest-bound) · 0 legacy-unbound · 0 stale · 0 failed · 60 unverified"
   vrun pull 조항3
   expect_pass
-  expect_has "truth(s)"
+  expect_has "current truths at"
+  expect_has "자료1의 조항 3이 유효하다"
 }
 
 mkpristine() {
+  # SCHEMA 4 (0.12.0): the pristine mine is what init + gather + map + verify leave on a new
+  # mine — born schema 4 (the templates say version: 4), the three machine-owned state files init
+  # creates, one material declared by `intake`, its one fact written by `truth apply` (card, evidence,
+  # history, change log — never by hand), and the 0.11 pristine's verification KIND kept: no ledger,
+  # one digest-less `## Verified units` line naming m001 and t001 (legacy-unbound). Built through the runtime's own writers, so every sweep also
+  # exercises them. The v3 builder it replaced lives on as mkpristine3: a MIGRATION-ONLY fixture
+  # (the cases that move a v3 mine, or prove a v3 mine is refused toward `migrate v4`).
   rm -rf "$PRISTINE" 2>/dev/null
   mkdir -p "$PRISTINE"
   cp -r "$REPO/.weavedoc" "$PRISTINE/.weavedoc"
   cp "$REPO/.weavedoc/templates/config.yaml" "$PRISTINE/.weavedoc/config.yaml"
+  grep -q '^version: 4$' "$PRISTINE/.weavedoc/config.yaml" || { echo "mkpristine: the config template is not version 4"; exit 2; }
   mkdir -p "$PRISTINE/inbox" "$PRISTINE/materials/m001" "$PRISTINE/truths" "$PRISTINE/documents/d1"
 
   cat > "$PRISTINE/project.md" <<'EOF'
 ---
-version: 3
+version: 4
 language: ko
 roles: [계약서]
 tone: 담백
@@ -488,12 +482,10 @@ required_tags: []
 
 최소 픽스처 프로젝트.
 EOF
-  # The pristine mine is v3 from birth (the template config already says version: 3), and its
-  # two machine-owned state files exist in the canonical form init promises — the allocator's
-  # next counters sit ABOVE t001/m001, or the very first grant would collide.
   mkdir -p "$PRISTINE/.weavedoc-state"
   printf '{\n  "version": 1,\n  "open": []\n}\n' > "$PRISTINE/.weavedoc-state/conflicts.json"
   printf '{\n  "version": 1,\n  "next": {\n    "conflict": 1,\n    "material": 2,\n    "truth": 2\n  }\n}\n' > "$PRISTINE/.weavedoc-state/id-sequences.json"
+  printf '{\n  "version": 1,\n  "pending": []\n}\n' > "$PRISTINE/.weavedoc-state/currency-review.json"
 
   cat > "$PRISTINE/catalog.md" <<'EOF'
 # 자료 목록
@@ -503,13 +495,6 @@ EOF
 | m001 | 용역 계약서 | 계약서 | converted |
 EOF
 
-  # The ORIGINAL beside the conversion, and then a real declaration of it (bundle 2026-08-08.28).
-  # The pristine mine is a CURRENT mine, not a legacy one: without the intake row every one of the
-  # 570-odd cases would carry a MAT-UNDECLARED warning it is not about, and the two states this
-  # ledger distinguishes — declared and undeclared — would be untestable apart. Declared by RUNNING
-  # `intake`, never by writing the row: a hand-written row carries a digest nobody computed, which
-  # is exactly what the ledger exists to refuse, and hand-writing it here would also make the
-  # fixture stop exercising the command every sweep.
   cat > "$PRISTINE/materials/m001/source.md" <<'EOF'
 제3조 대금은 5천만원으로 한다.
 제5조 납품 기한은 2026년 12월 31일로 한다.
@@ -537,19 +522,16 @@ summary: 대금과 위약금을 정한 최소 계약서.
 제7조 위약금은 계약금액의 10%로 한다.
 EOF
 
-  cat > "$PRISTINE/truths/t001.md" <<'EOF'
----
-id: t001
-claim: "위약금은 계약금액의 10%다"
-source: m001
-location: "제7조"
-tags: [위약]
-provenance: stated
----
-
-제7조 위약금은 계약금액의 10%로 한다.
-EOF
-
+  # the fact first, the way map writes it, THEN the document that cites it (plan after map): a truth
+  # apply after the plan would mark the plan stale — a state no fresh mine is in.
+  # Not `set -e`, so each writer's failure is loud: a fixture built half-way would hand every case a
+  # mine nobody meant (an undeclared material, a card with no evidence, an unverified fact).
+  ( cd "$PRISTINE" && "${WDRUN[@]}" intake m001 'inbox/contract.md — fixture drop' >/dev/null 2>&1 ) \
+    || { echo "mkpristine: intake failed — every case would run against an undeclared mine"; exit 2; }
+  printf '%s\n' '{"key": "user:t001:create", "reason": "fixture: the contract penalty clause", "ops": [{"op": "put", "truth": "t001", "expect": "absent", "card": {"claim": "위약금은 계약금액의 10%다", "tags": ["위약"]}, "evidence": [{"role": "primary", "material": "m001", "location": "제7조", "quote": "제7조 위약금은 계약금액의 10%로 한다."}]}]}' > "$WORK/pristine-change.json"
+  ( cd "$PRISTINE" && "${WDRUN[@]}" truth apply "$WORK/pristine-change.json" >/dev/null 2>&1 ) \
+    || { echo "mkpristine: truth apply failed — the pristine fact was not written"; exit 2; }
+  ( cd "$PRISTINE" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
   cat > "$PRISTINE/truths/coverage.md" <<'EOF'
 # Coverage
 
@@ -605,12 +587,66 @@ EOF
 
   cp "$PRISTINE/documents/d1/draft.md" "$PRISTINE/documents/d1/final.md"
   review4 "$PRISTINE" ""
-  ( cd "$PRISTINE" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
-  # Not `set -e`, so a silent failure here would hand every case an undeclared fixture and the
-  # MAT-UNDECLARED cases would then pass for the wrong reason (never declared is observably
-  # identical to a declaration that was removed). Loud, like mk_sealed's.
-  ( cd "$PRISTINE" && "${WDRUN[@]}" intake m001 'inbox/contract.md — fixture drop' >/dev/null 2>&1 ) \
-    || { echo "mkpristine: intake failed — every case would run against an undeclared mine"; exit 2; }
+}
+
+# The v3 builder, kept as a MIGRATION-ONLY fixture (0.12.0): the mine `migrate v4` starts
+# from, and the mine every ordinary command now refuses toward `migrate v4`. Built lazily (most cases
+# never touch it) by the 0.11 recipe — the template config set back to version 3, the card body
+# carrying the quote, the legacy `## Verified units` line. Nothing here may run an ordinary command
+# against it: the gate refuses a v3 mine, which is the point.
+PRISTINE3="$WORK/pristine3"
+mkpristine3() {
+  rm -rf "$PRISTINE3" 2>/dev/null
+  mkdir -p "$PRISTINE3"
+  cp -r "$REPO/.weavedoc" "$PRISTINE3/.weavedoc"
+  sed 's/^version: 4$/version: 3/' "$REPO/.weavedoc/templates/config.yaml" > "$PRISTINE3/.weavedoc/config.yaml"
+  grep -q '^version: 3$' "$PRISTINE3/.weavedoc/config.yaml" || { echo "mkpristine3: the config could not be set to version 3"; exit 2; }
+  mkdir -p "$PRISTINE3/inbox" "$PRISTINE3/materials/m001" "$PRISTINE3/truths" "$PRISTINE3/documents/d1" "$PRISTINE3/.weavedoc-state"
+  printf -- '---\nversion: 3\nlanguage: ko\nroles: [계약서]\ntone: 담백\nrequired_tags: []\n---\n\n최소 픽스처 프로젝트.\n' > "$PRISTINE3/project.md"
+  printf '{\n  "version": 1,\n  "open": []\n}\n' > "$PRISTINE3/.weavedoc-state/conflicts.json"
+  printf '{\n  "version": 1,\n  "next": {\n    "conflict": 1,\n    "material": 2,\n    "truth": 2\n  }\n}\n' > "$PRISTINE3/.weavedoc-state/id-sequences.json"
+  cp "$PRISTINE/catalog.md" "$PRISTINE/materials/m001/source.md" "$PRISTINE3/" 2>/dev/null
+  mv "$PRISTINE3/source.md" "$PRISTINE3/materials/m001/source.md"
+  cp "$PRISTINE/materials/m001/converted.md" "$PRISTINE3/materials/m001/converted.md"
+  cp "$PRISTINE/truths/coverage.md" "$PRISTINE/truths/changelog.md" "$PRISTINE3/truths/"
+  cp "$PRISTINE/documents/d1/plan.md" "$PRISTINE/documents/d1/draft.md" "$PRISTINE/documents/d1/final.md" "$PRISTINE/documents/d1/review.md" "$PRISTINE3/documents/d1/"
+  cat > "$PRISTINE3/truths/t001.md" <<'EOF'
+---
+id: t001
+claim: "위약금은 계약금액의 10%다"
+source: m001
+location: "제7조"
+tags: [위약]
+provenance: stated
+---
+
+제7조 위약금은 계약금액의 10%로 한다.
+EOF
+  cat > "$PRISTINE3/truths/verify.md" <<'EOF'
+---
+status: passed
+round: 1
+verified_at: 2026-07-30
+---
+
+## Verified units
+
+- m001 · t001 — R1 2026-07-30 · passes 2/2 · verified
+
+## Adjudications
+
+## Human queue
+EOF
+  # the intake declaration carried over as the v3 mine had it (the ledger file is schema-neutral)
+  cp "$PRISTINE/materials/intake-ledger.tsv" "$PRISTINE3/materials/" 2>/dev/null
+  # truths/index.md and tree.md: written by the v3 reindex in 0.11; this runtime refuses a v3 mine, so
+  # they are left to `migrate v4 --apply`, which rebuilds the derived views
+}
+# use_v3 — the case runs on the v3 migration fixture instead of the v4 pristine
+use_v3() {
+  [ -d "$PRISTINE3" ] || mkpristine3
+  rm -rf "$W" 2>/dev/null; mkdir -p "$W"
+  cp -r "$PRISTINE3"/. "$W"/
 }
 
 # ---------------------------------------------------------------- assertions
@@ -1377,6 +1413,162 @@ meta_conflict_store_properties() {
   expect_pass
   expect_has "groups=9 cases=138"
 }
+meta_rag_contract_properties() {
+  # Fragment addresses and the rulings' file contract (0.12.0: on schema 4 no fragment answers,
+  # so no ruling displaces one). The cutter and the resolver (pure, still used by anchors and the
+  # migration), coverage mode, the not-run verify.md rule, displace refused on schema 4 and a conflict
+  # removal as one truth apply, adjudicate's ask built from the cards' evidence. Exact totals.
+  OUT=$(node "$REPO/tests/rag-contract-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=6 cases=37"
+}
+meta_rag_search_properties() {
+  # `weavedoc search` protocol 2 on schema-4 mines (0.12.0): the lexical lane over current
+  # facts, the packet (no fragment path — --open/--audit refused), what may not answer (a correction's
+  # reach, a retracted grounding, a value only a source holds), conflicts and judged pairs, read-only and
+  # the snapshot race, and the optional embedding lane driven by a fake command (prepare, reuse, change,
+  # failure modes, cache integrity, config outside every seal, cosine). Exact totals.
+  OUT=$(node "$REPO/tests/rag-search-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=9 cases=65"
+}
+meta_rag_mode_properties() {
+  # What mapped and answerable mean on schema 4 (0.12.0): answer_basis grants no answer, an
+  # uncarded fragments material is unmapped work, selected and full coverage counted apart, the shipped
+  # texts' contract (both harnesses), a correction through the review — displace refused. Exact totals.
+  OUT=$(node "$REPO/tests/rag-mode-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=5 cases=31"
+}
+meta_rag_propagate_properties() {
+  # Material-level propagation on schema 4 (0.12.0): a document is marked when an evidence
+  # material of its cited ∪ required facts changes (re-conversion, retraction, correction, activation) —
+  # certain, and only that document; a new material with no card marks none. The record written last
+  # (an interrupted hand-over resumes), the absent-record rule, a damaged record, and what it never
+  # touches (contextDigest, cards, evidence, reviews). Exact totals.
+  OUT=$(node "$REPO/tests/rag-propagate-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=5 cases=27"
+}
+meta_rag_integrity_properties() {
+  # ISSUE-12 on the reader that answers now (0.12.0: search protocol 2 on schema-4 mines) —
+  # one verification judge, rulings that cannot be read (relations-unreadable: search, list, pull),
+  # every card in the read snapshot, a refused conflict ledger, [record] partners, and names that are
+  # one path component. The platform group differs by OS (a literal backslash is a name character only
+  # off Windows), so its count is pinned per platform beside the common total.
+  OUT=$(node "$REPO/tests/rag-integrity-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=7 cases=79"
+  if on_windows; then expect_has "platform=win32 cases=4"; else expect_has "platform=posix cases=7"; fi
+}
+meta_truth_model_properties() {
+  # Schema 4, P1 (current-truth plan §9): the four axes (V verification against the CURRENT unit,
+  # S grounding, C currentness with the REQUIRED currency-review ledger, W write state), the
+  # evidence / history / inflight formats, validate's v4 diagnostics, attest's unit digest, the
+  # document gate (required_truths, eligibility at the document's authority) and contextDigest v4 —
+  # and that a v3 mine is refused toward migrate v4 (VER-V3-MIGRATE) while displace refuses on v4. P2 fix
+  # (Codex review R10–R12): an anchor covers the whole quote (a quote across a heading has none, so any
+  # section correction reaches it), a marker or journal that exists but cannot be read is never absent
+  # (model, validate, writer, CLI), and the snapshot records every input — material frontmatters and
+  # the material/card lists included — with drift() re-checking it. Re-review F5: a re-wrapped quote is
+  # placed by its whole normalized range.
+  OUT=$(node "$REPO/tests/truth-model-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=12 cases=201"
+}
+meta_truth_apply_properties() {
+  # Schema 4, P2: truth apply — create/replace/delete with the exact prior bytes in the history (no
+  # Git needed), idempotence on the whole effect (same key/new key/another payload/a third state),
+  # granted and never-reused ids, evidence ops and rebind as a recorded judgment, ledger effects with
+  # no card byte changed, documents marked, and a kill at every step: resume byte-identical, abort
+  # only before anything landed, a damaged marker never guessed at, migration excluded.
+  OUT=$(node "$REPO/tests/truth-apply-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=5 cases=121"
+}
+meta_truth_apply_atomic_properties() {
+  # Schema 4, P2 fix (Codex P2 review R1–R6): the whole plan fixed in the marker and checked before any
+  # write (a third state anywhere writes nothing, abort only when nothing landed, a targetless removal
+  # recorded and its key held), a damaged marker refused whole and read unknown, card fields that
+  # cannot break the card and the shared structure check, adjudicate as one planned change, the
+  # decision itself in the change log, and an existing user decision applied vs reversed. Re-review
+  # F1/F2/F6: a target that cannot be read is never absent (first run, resume, abort), the marker must
+  # be exactly what its change-log line records, and the same applies-verdict file again is a no-op.
+  OUT=$(node "$REPO/tests/truth-apply-atomic-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=5 cases=88"
+}
+meta_v4_rulings_properties() {
+  # Schema 4, P2: replaced (direction + the replacing statement or the user's words, never a date),
+  # currency-review pairs closed by a judgment, a user decision confirmed without a question and
+  # reversed only with new words, an ask moved to the conflict ledger, conflict remove through truth
+  # apply, and propagate marking documents by their ground's materials only.
+  OUT=$(node "$REPO/tests/v4-rulings-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=3 cases=24"
+}
+meta_migrate_properties() {
+  # Schema 4, P2: migrate v4 — --check writes nothing, --apply moves the structure only (the carry,
+  # failed kept failed, other bytes not carried, the currency ledger with the user's words, the same
+  # problem set), --rollback restores the exact bytes and refuses after any later change, a kill at
+  # every step of apply and rollback, a damaged journal, a partial backup, the blockers. P2 fix (Codex
+  # review R7–R9, R11): resume and rollback check every managed file before any write (one third state
+  # → nothing written), manifest generations so a stop between ANY two writes recovers both ways, a
+  # --backup-to inside the mine / holding it / through a link refused before writing, an unreadable
+  # journal never read as absent. Re-review F3/F4: every phase is replayed (a done phase back at its
+  # before is written again) and nothing is done before every file is at its after; the default backup
+  # folder is held to the same real-path boundary.
+  OUT=$(node "$REPO/tests/migrate-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=8 cases=436"
+}
+meta_current_truth_properties() {
+  # Schema 4, P3-A: the current-truth readers — search protocol 2 (current facts only, k on eligible
+  # results, pending/blocked as references, authority strict vs standard, carried/unverified limits),
+  # list (the whole range judged before paging, per-tag and required-tag counts, targetless and
+  # unknown-scope conflicts, snapshot-bound cursors), truth content (exact full_text bytes) and the
+  # audit reads (evidence, history with in-flight changes, search --sources), the whole-input drift
+  # re-check, damaged ledgers/markers, retag through one truth apply, pull/impact/effects/status on v4.
+  OUT=$(node "$REPO/tests/current-truth-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=12 cases=79"
+}
+meta_current_truth_e2e_properties() {
+  # Schema 4, P3-B: the user flows end to end — a mine made by init's steps is born schema 4; a new
+  # material is cleanup debt, not an answer; the shipped example change file runs; a correction 7 → 14
+  # through the per-correction review (an unread skeleton writes nothing); evidence-only values are
+  # leads; plan must:/required_truths gates; a conflict ruling as one change with its history; the
+  # post-migration worklist; both harnesses identical and every runtime call a skill spells real.
+  OUT=$(node "$REPO/tests/current-truth-e2e-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=9 cases=76"
+}
+meta_current_truth_p3fix_properties() {
+  # Schema 4, P3 fix (Codex P3 review R1–R7, R11–R13): the config and schema are inputs of every answer;
+  # k counts eligible facts in the semantic lane too; human search and pull carry the judged pairs; an
+  # unreadable verify.md refuses every reader; unmapped materials are debt on every list; cut conflict
+  # references page through `list --conflicts`; plan notes are live Markdown only, a doubled field a
+  # problem; a correction's second batch its own change; only a decision closes a cleanup item; a
+  # recorded key never names a second change (retag A→B→A→B, documents-only, interrupted + resumed);
+  # R8–R10: a pair awaiting a re-judgment is read and judged, verified or not, and the run ends; an
+  # unsettled value judged ask answers nothing; the close attests only live cards; R12's residual;
+  # re-review residuals: schema selection, relation-line damage, orphan evidence, side-only reviews.
+  OUT=$(node "$REPO/tests/current-truth-p3fix-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=23 cases=148"
+}
+meta_current_truth_p4fix_properties() {
+  # Schema 4, P4 fix (Codex P4 review R1–R3): the version field is a canonical integer for every reader,
+  # validate and the executable spec (03/02/04 unreadable; 3/2/4 keep their answers); the ceiling is the
+  # runtime's 4, not the mine's schema file; the truth apply marker is under the same path boundary as
+  # every planned file (a redirected .weavedoc-state refuses apply/resume/abort, both trees unchanged).
+  # R4 (residual review): every state writer — alloc, conflict add/remove, propagate, migrate — under one
+  # state boundary judged before the first side effect, through the CLI and the library entrypoints; a
+  # state FILE symlink is POSIX-only to create (Windows needs a privilege), so the totals differ by 2.
+  OUT=$(node "$REPO/tests/current-truth-p4fix-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  if on_windows; then expect_has "groups=4 cases=62"; else expect_has "groups=4 cases=64"; expect_has "state file links: platform=posix cases=2"; fi
+}
 meta_bundled_contracts_have_no_control_chars() {
   # CI had this for runtime modules only, so four 0x14 bytes rode into a bundled contract file and
   # shipped green (2026-08-08.6, in the since-retired `.weavedoc/schemas/v3`): a comment rewrite
@@ -1412,7 +1604,7 @@ meta_artifact_contract_properties() {
   # remaining assertion is green.
   OUT=$(node "$REPO/tests/artifact-contract-properties.mjs" 2>&1); RC=$?
   expect_pass
-  expect_has "groups=2 cases=25"
+  expect_has "groups=2 cases=27"
 }
 pass_hq_kind_mention() {
   # a Human-queue entry whose prose mentions a kind — first slot is [open], not a kind (kind-bearing filter)
@@ -1475,13 +1667,15 @@ pass_paths_absolute() {
 # shipped under a tick.
 block_source_space_before_colon() {
   sed -i 's/^source: m001$/source : m001/' "$W/truths/t001.md"
-  sed -i 's/^제7조 위약금은 계약금액의 10%로 한다\.$/제7조 위약금은 계약금액의 50%로 하며 계약을 해지한다./' "$W/truths/t001.md"
-  vrun validate; expect_block "quote not found"
+  ev_quote t001 '제7조 위약금은 계약금액의 50%로 하며 계약을 해지한다.'
+  vrun validate; expect_block "the quote is not in the material"
 }
 block_source_no_space_after_colon() {
+  # v4 port: the card's `source` mirror spelled loosely must not loosen the seal — the evidence quote is
+  # still checked verbatim against its material (here: a sentence the contract never had).
   sed -i 's/^source: m001$/source:m001/' "$W/truths/t001.md"
-  sed -i 's/^제7조 위약금은 계약금액의 10%로 한다\.$/제7조 위약금은 계약금액의 50%로 하며 계약을 해지한다./' "$W/truths/t001.md"
-  vrun validate; expect_block "quote not found"
+  ev_quote t001 '제7조 위약금은 계약금액의 50%로 하며 계약을 해지한다.'
+  vrun validate; expect_block "the quote is not in the material"
 }
 pass_key_spacing_variants() {
   # the same spellings on a HONEST truth: readers accept them, the seal runs and passes.
@@ -1502,10 +1696,10 @@ pass_source_unpadded() {
   expect_has "1 sealed"
 }
 block_source_unpadded_dishonest() {
-  # leniency must not weaken the seal: the resolved source's body is still checked verbatim
+  # leniency must not weaken the seal: the resolved source's quote is still checked verbatim
   sed -i 's/^source: m001$/source: m1/' "$W/truths/t001.md"
-  sed -i 's/^제7조 위약금은 계약금액의 10%로 한다\.$/제7조 위약금은 계약금액의 50%로 하며 계약을 해지한다./' "$W/truths/t001.md"
-  vrun validate; expect_block "quote not found"
+  ev_quote t001 '제7조 위약금은 계약금액의 50%로 하며 계약을 해지한다.'
+  vrun validate; expect_block "the quote is not in the material"
 }
 block_source_dangling() {
   # a source naming NO folder in any spelling still blocks
@@ -1560,9 +1754,10 @@ block_empty_source() {
   vrun validate; expect_block "frontmatter 'source' is empty"
 }
 block_empty_body() {
-  awk '/^---[[:space:]]*$/{n++} {print} n==2{exit}' "$W/truths/t001.md" > "$W/truths/t001.new"
-  mv "$W/truths/t001.new" "$W/truths/t001.md"
-  vrun validate; expect_block "body is empty"
+  # v4 port (0.12.0): a v3 card carried its quote in its body, and an empty body was no grounding. A
+  # schema-4 card's quote lives in its evidence file — a card with none is ungrounded.
+  rm "$W/truths/evidence/t001.json"
+  vrun validate; expect_block "EVIDENCE-MISSING"
 }
 block_fm_unclosed() {
   awk 'NR==1{print; next} /^---[[:space:]]*$/{next} {print}' "$W/truths/t001.md" > "$W/truths/t001.new"
@@ -1581,7 +1776,9 @@ block_material_fm_unclosed() {
 pass_material_dated() {
   # R5-S9: `dated` is the source's OWN date — the only field a supersedes resolution may order by
   # (`added` is intake order and a batch makes them equal). Optional, but date-checked when present.
+  # v4 port: the edit moves the revision; the fact is rebound with its why, as map would.
   sed -i '/^added:/a dated: 2026-06-15' "$W/materials/m001/converted.md"
+  rebind1 || return
   vrun validate; expect_pass
 }
 block_material_dated_malformed() {
@@ -1598,7 +1795,9 @@ block_material_fence_space_unclosed() {
 }
 pass_material_fence_space_closed() {
   # the other direction: the same spelling, properly closed, is legal input and still seals
+  # (v4 port: the edit moves the revision; rebound with its why)
   sed -i '1s/^---$/--- /' "$W/materials/m001/converted.md"
+  rebind1 || return
   vrun validate; expect_pass; expect_has "1 sealed"
 }
 block_truth_fence_space_unclosed() {
@@ -1801,8 +2000,9 @@ acct_census_carded_material_without_record_is_a_ruling() {
 acct_census_corroboration_only_material_is_not_unmapped() {
   # map already read a material cited only as corroboration; re-running it routes the same facts
   # back to corroboration (step 2) — no new card. So it belongs on the cards-exist line, as in status.
+  # (v4 port: a corroboration is a corroborating evidence entry, added through truth apply.)
   addm2 m002
-  sed -i 's/^provenance: stated$/provenance: stated\ncorroborated_by: [m002]/' "$W/truths/t001.md"
+  ev_add t001 m002 "제7조" "제7조 위약금은 계약금액의 10%로 한다." || return
   vrun census; expect_hasnt "→ unmapped"
   expect_has "→ no coverage record, cards exist: m002 —"
 }
@@ -1840,11 +2040,14 @@ acct_zero_byte_truth() {
   vrun census; expect_has "truth files 2"
 }
 block_fabricated_body() {
-  printf -- '---\nid: t002\nclaim: "지체상금은 일 0.1%%다"\nsource: m001\ntags: [위약]\n---\n\n제9조 지체상금은 일 0.1%%로 한다.\n그 상한은 계약금액의 10%%다.\n' > "$W/truths/t002.md"
-  vrun validate; expect_block "quote not found"
+  # v4 port: the quote a card is grounded by must be in its material — here two lines the contract never
+  # had, written into the evidence file by hand (quote_sha recomputed, so only the quote is wrong).
+  ev_quote t001 $'제9조 지체상금은 일 0.1%로 한다.\n그 상한은 계약금액의 10%다.'
+  vrun validate; expect_block "the quote is not in the material"
 }
 block_dup_key() {
-  sed -i 's/^provenance: stated$/provenance: stated\nprovenance: adopted/' "$W/truths/t001.md"
+  # v4 port: the card is frontmatter only; a key written twice is read three ways (fm, validate, census).
+  sed -i 's/^tags: \[위약\]$/provenance: stated\nprovenance: adopted\ntags: [위약]/' "$W/truths/t001.md"
   vrun validate; expect_block "appears 2 times"
 }
 # canonical id spelling: ruled 2026-07-31 — one number, one spelling. Two spellings collapse into
@@ -1874,15 +2077,14 @@ block_material_id_unpadded() {
   vrun validate; expect_block "rename it to 'm005'"
 }
 pass_id_four_digit() {
-  # four digits need no extra padding — t1000 IS canonical
-  mv "$W/truths/t001.md" "$W/truths/t1000.md"
-  sed -i 's/^id: t001$/id: t1000/' "$W/truths/t1000.md"
-  sed -i 's/^- 위약금 조항: t001$/- 위약금 조항: t1000/' "$W/truths/coverage.md"
-  sed -i 's/^cited_truths: \[t001\]$/cited_truths: [t1000]/' "$W/documents/d1/plan.md"
-  printf -- '- added: t1000 (2026-07-30)\n' >> "$W/truths/changelog.md"
-  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
-  mint
+  # four digits need no extra padding — t1000 IS canonical (v4 port: the allocator grants it)
+  sed -i 's/"truth": 2$/"truth": 1000/' "$W/.weavedoc-state/id-sequences.json"
+  v4card "지체상금은 계약금액에 포함된다" 위약 "제5조" "제5조 납품 기한은 2026년 12월 31일로 한다." || return
+  [ "$NEWID" = t1000 ] || { bad "the allocator granted $NEWID, not t1000"; return; }
+  sed -i 's/^cited_truths: \[t001\]$/cited_truths: [t001, t1000]/' "$W/documents/d1/plan.md"
   vrun validate; expect_pass
+  OUT=$(cat "$W/truths/index.md"); RC=0
+  expect_has "- t1000: "
 }
 pass_id_generated_files_ignored() {
   # index.md / tree.md sit in truths/ and must not be judged as id filenames
@@ -1927,6 +2129,54 @@ mint() { # recompute .weavedoc-state/id-sequences.json from the fixture's hand-m
   cmax=$(sed -n 's/.*"id": "c0*\([0-9]\{1,\}\)".*/\1/p' "$W/.weavedoc-state/conflicts.json" 2>/dev/null | sort -n | tail -1); cmax=${cmax:-0}
   printf '{\n  "version": 1,\n  "next": {\n    "conflict": %d,\n    "material": %d,\n    "truth": %d\n  }\n}\n' "$((cmax+1))" "$((mmax+1))" "$((tmax+1))" > "$W/.weavedoc-state/id-sequences.json"
 }
+# v4card <claim> <tag> <location> <quote> [material] [card-json] — a NEW schema-4 fact the way map writes
+# one (0.12.0): the allocator grants the id, ONE truth apply writes card + evidence + history,
+# map's ledgers follow (a coverage line under m001 for an m001 fact — another material's section is the
+# case's to write — and changelog `added:`), then reindex. The id is left in $NEWID. The v4 port of the
+# cases that hand-wrote a v3 card file. card-json adds meaning fields: '{"provenance":"derived",...}'.
+v4card() {
+  NEWID=$( cd "$W" && "${WDRUN[@]}" alloc truth 2>/dev/null | grep -o 't[0-9]\{3,\}' | head -1 )
+  [ -n "$NEWID" ] || { bad "v4card: alloc granted no id"; return 1; }
+  local cf mat="${5:-m001}" extra="${6:-}"
+  [ -n "$extra" ] || extra='{}'
+  cf="$WORK/v4card-$CASE-$NEWID.json"
+  node -e 'const [id,claim,tag,loc,quote,f,mat,extra]=process.argv.slice(1);require("fs").writeFileSync(f,JSON.stringify({key:`user:${id}:create`,reason:"fixture",ops:[{op:"put",truth:id,expect:"absent",card:{claim,tags:[tag],...JSON.parse(extra)},evidence:[{role:"primary",material:mat,location:loc,quote}]}]}))' "$NEWID" "$1" "$2" "$3" "$4" "$cf" "$mat" "$extra"
+  ( cd "$W" && "${WDRUN[@]}" truth apply "$cf" >/dev/null 2>&1 ) || { bad "v4card: truth apply refused $NEWID: $( cd "$W" && "${WDRUN[@]}" truth apply "$cf" 2>&1 )"; return 1; }
+  if [ "$mat" = m001 ]; then printf -- '- %s: %s\n' "$2" "$NEWID" >> "$W/truths/coverage.md"; fi
+  printf -- '- added: %s (2026-07-30)\n' "$NEWID" >> "$W/truths/changelog.md"
+  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
+}
+# rebind1 [tNNN] [why] — after a case edits a material, record the review that leaves the fact standing,
+# as map does (plan §9.4: a revision change is `check` until a person rebinds it with a why — never by
+# an automatic "the quote is still there"). One truth apply, every entry of the card.
+rebind1() {
+  local id="${1:-t001}" why="${2:-fixture: the edit leaves the quote and its meaning as they were}"
+  local cf; cf="$WORK/rebind-$CASE-$id.json"
+  ( cd "$W" && node --input-type=module -e '
+    import { openMine } from "./.weavedoc/bin/lib/mine.mjs"; import { unitDigestV4, evidencePath } from "./.weavedoc/bin/lib/truth-model.mjs"
+    import { readFileSync, writeFileSync } from "node:fs"
+    const [id, why, f] = process.argv.slice(1); const m = openMine("./.weavedoc/bin", process.cwd())
+    const ev = JSON.parse(readFileSync(evidencePath(m, id), "utf8"))
+    writeFileSync(f, JSON.stringify({ key: `user:${id}:rebind:${Date.now()}`, reason: why, ops: [{ op: "rebind", truth: id, expect: unitDigestV4(m, id), entries: ev.evidence.map(e => e.id), why }] }))' "$id" "$why" "$cf" ) || { bad "rebind1: could not build the change"; return 1; }
+  ( cd "$W" && "${WDRUN[@]}" truth apply "$cf" >/dev/null 2>&1 ) || { bad "rebind1: truth apply refused: $( cd "$W" && "${WDRUN[@]}" truth apply "$cf" 2>&1 )"; return 1; }
+}
+# ev_add <tNNN> <material> <location> <quote> — a corroborating evidence entry, through truth apply (the
+# v4 port of the cases that wrote `corroborated_by:` into a card).
+ev_add() {
+  local cf; cf="$WORK/evadd-$CASE-$1.json"
+  ( cd "$W" && node --input-type=module -e '
+    import { openMine } from "./.weavedoc/bin/lib/mine.mjs"; import { unitDigestV4 } from "./.weavedoc/bin/lib/truth-model.mjs"
+    import { writeFileSync } from "node:fs"
+    const [id, mat, loc, quote, f] = process.argv.slice(1); const m = openMine("./.weavedoc/bin", process.cwd())
+    writeFileSync(f, JSON.stringify({ key: `user:${id}:corroborate:${mat}`, reason: "fixture: a corroborating source", ops: [{ op: "evidence-add", truth: id, expect: unitDigestV4(m, id), entry: { role: "corroborating", material: mat, location: loc, quote } }] }))' "$1" "$2" "$3" "$4" "$cf" ) || { bad "ev_add: could not build the change"; return 1; }
+  ( cd "$W" && "${WDRUN[@]}" truth apply "$cf" >/dev/null 2>&1 ) || { bad "ev_add: truth apply refused: $( cd "$W" && "${WDRUN[@]}" truth apply "$cf" 2>&1 )"; return 1; }
+}
+# ev_quote <tNNN> <quote> — rewrite a schema-4 card's first evidence quote BY HAND, quote_sha recomputed,
+# so the only thing wrong is the quote itself: what validate's seal must catch (truth apply would refuse
+# to write it). The v4 port of the cases that hand-wrote a v3 card body.
+ev_quote() {
+  node -e 'const fs=require("fs"),c=require("crypto");const f=process.argv[1];const e=JSON.parse(fs.readFileSync(f,"utf8"));e.evidence[0].quote=process.argv[2];e.evidence[0].quote_sha=c.createHash("sha256").update(Buffer.from(process.argv[2],"utf8")).digest("hex");fs.writeFileSync(f,JSON.stringify(e,null,2)+"\n")' "$W/truths/evidence/$1.json" "$2"
+}
 addt2() { # register t002 in the ledgers so the only thing left to complain about is the seal
   printf -- '- 대금 조항: t002\n' >> "$W/truths/coverage.md"
   printf -- '- added: t002 (2026-07-30)\n' >> "$W/truths/changelog.md"
@@ -1934,37 +2184,36 @@ addt2() { # register t002 in the ledgers so the only thing left to complain abou
   mint
 }
 block_short_body_seal() {
-  # A body too small to be evidence of anything: index() finds it inside almost any material.
-  printf -- '---\nid: t002\nclaim: "대금은 5천만원이다"\nsource: m001\ntags: [대금]\n---\n\n5천만원\n' > "$W/truths/t002.md"
-  addt2
-  vrun validate; expect_block "fragment"
+  # v4 port: a quote too small to be evidence of anything — a substring that short is found inside
+  # almost any material. truth apply refuses to write it; a hand edit is validate's to catch.
+  ev_quote t001 '5천만원'
+  vrun validate; expect_block "EVIDENCE-QUOTE-FRAGMENT"
 }
 block_spliced_quote() {
-  # Each line is verbatim; the two skip 제5조, which sits between them in the source. Markdown
-  # renders soft-wrapped lines as one paragraph, so the result is a sentence the source never had —
-  # and the realistic accident is a quote that drops the qualifying middle line.
-  printf -- '---\nid: t002\nclaim: "대금 5천만원의 위약금은 10%%다"\nsource: m001\ntags: [대금]\n---\n\n제3조 대금은 5천만원으로 한다.\n제7조 위약금은 계약금액의 10%%로 한다.\n' > "$W/truths/t002.md"
-  addt2
-  vrun validate; expect_block "NOT adjacent"
+  # v4 port: each line is verbatim; the two skip 제5조, which sits between them in the source. Markdown
+  # renders soft-wrapped lines as one paragraph, so the result is a sentence the source never had — and
+  # the realistic accident is a quote that drops the qualifying middle line.
+  ev_quote t001 $'제3조 대금은 5천만원으로 한다.\n제7조 위약금은 계약금액의 10%로 한다.'
+  vrun validate; expect_block "not adjacent"
 }
 pass_multiline_verbatim() {
   # A genuine multi-line verbatim quote — adjacent lines copied as a block. Must stay clean, or the
   # spliced-quote check has bought a false failure on the shape FORMATS explicitly encourages.
-  printf -- '---\nid: t002\nclaim: "대금과 납품 기한"\nsource: m001\ntags: [대금]\n---\n\n제3조 대금은 5천만원으로 한다.\n제5조 납품 기한은 2026년 12월 31일로 한다.\n' > "$W/truths/t002.md"
-  addt2
-  mint
+  v4card "대금과 납품 기한" 대금 "제3조" $'제3조 대금은 5천만원으로 한다.\n제5조 납품 기한은 2026년 12월 31일로 한다.' || return
   vrun validate; expect_pass
 }
 pass_claim_shown_beside_seal() {
-  # Body verbatim, claim invented. Nothing can BLOCK this — a claim is a paraphrase by design, and
-  # the one mechanical proxy (every number in the claim must be in the body) false-fails 8% of a real
-  # 255-truth mine on legitimate claims like "4인" and "Phase 2". What is testable is that the
-  # consumer surface stops showing only the unverified half: pull must print the sealed line too.
+  # Quote verbatim, claim invented by hand. Nothing can BLOCK this — a claim is a paraphrase by design.
+  # v4 port: what holds now is that the hand edit cannot ride as the verified fact — the unit changed,
+  # so the fact reads unverified (its prior verdict kept) — and the sealed quote is one audit read away.
   sed -i 's/^claim: .*$/claim: "위약금은 계약금액의 30%다"/' "$W/truths/t001.md"
   ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
   vrun pull 위약
   expect_has "30%"
-  expect_has "sealed: 제7조 위약금은 계약금액의 10%로 한다."
+  expect_has "unverified"
+  vrun truth evidence t001
+  expect_has "제7조 위약금은 계약금액의 10%로 한다."
+  expect_has "AUDIT"
 }
 block_verify_section_in_comment() {
   # The required section exists only inside a comment. The existence check greps the RAW file, so an
@@ -2034,13 +2283,9 @@ pass_two_word_required_tags() {
   vrun validate; expect_pass
 }
 pass_cited_short_id() {
-  mv "$W/truths/t001.md" "$W/truths/t005.md"
-  sed -i 's/^id: t001$/id: t005/' "$W/truths/t005.md"
-  sed -i 's/^- 위약금 조항: t001$/- 위약금 조항: t005/' "$W/truths/coverage.md"
-  sed -i 's/^cited_truths: \[t001\]$/cited_truths: [t5]/' "$W/documents/d1/plan.md"
-  printf -- '- added: t005 (2026-07-30)\n' >> "$W/truths/changelog.md"
-  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
-  mint
+  # A plan cites a fact by its short spelling (t1); it is the canonical t001 — never a second id.
+  # v4 port: ids are immutable (no hand rename on schema 4); the spelling under test is the citation's.
+  sed -i 's/^cited_truths: \[t001\]$/cited_truths: [t1]/' "$W/documents/d1/plan.md"
   vrun validate; expect_pass
 }
 pass_locales() {
@@ -2059,12 +2304,13 @@ $out1"; bad "verdict is locale-dependent"; return
   OUT="$out1"; ok
 }
 pass_retag_keeps_trailing_comment() {
-  # R4-N2: everything after the closing bracket rides along — a trailing YAML comment is a
-  # comment, not part of the value, and the rewrite used to silently delete the user's note
-  sed -i 's/^tags: \[위약\]$/tags: [위약]  # 3월 회의에서 정한 분류/' "$W/truths/t001.md"
+  # R4-N2: everything after the closing bracket rides along — a trailing YAML comment is a comment, not
+  # part of the value, and the rewrite used to silently delete the user's note. v4 port: on the plan
+  # (a card is written by truth apply; the user's notes live in their own files).
+  sed -i 's/^scope_tags: \[위약\]$/scope_tags: [위약]  # 3월 회의에서 정한 분류/' "$W/documents/d1/plan.md"
   ( cd "$W" && "${WDRUN[@]}" retag 위약 벌칙 >/dev/null 2>&1 )
-  OUT=$(grep '^tags:' "$W/truths/t001.md"); RC=0
-  expect_has "tags: [벌칙]  # 3월 회의에서 정한 분류"
+  OUT=$(grep '^scope_tags:' "$W/documents/d1/plan.md"); RC=0
+  expect_has "scope_tags: [벌칙]  # 3월 회의에서 정한 분류"
 }
 acct_census_swapped_index_id() {
   # R4-N3: count-only comparison let a dangling entry and an unindexed file cancel out.
@@ -2742,16 +2988,41 @@ block_gate_fid_c9_lonely() {
 }
 
 # ---- WD-MIG-002 + WD-CFG-001 (Phase 3 unit 6): schema v2 negotiation + full config contract ----
+block_gate_v3_mine_refused_toward_migrate_v4() {
+  # 0.12.0: this runtime reads and writes schema 4 only. A v3 mine gets ONE answer from every
+  # ordinary command — this runtime's own `migrate v4`, never a pinned bridge (the bridges stop at v3) —
+  # and no verdict about anything else: a v3 card's value may be any of several, so no v3 reading is a
+  # current fact. migrate --check and version still run on it; nothing is written by a refusal.
+  use_v3
+  local before; before=$(cd "$W" && find . -path ./.weavedoc -prune -o -type f -print | LC_ALL=C sort | xargs sha256sum)
+  local c
+  for c in "search 위약" "pull 위약" "status" "scope" "census" "reindex" "list" "truth content t001" "alloc truth" "attest verified 1 one-pass t001"; do
+    # shellcheck disable=SC2086
+    vrun $c
+    { [ "$RC" -eq 2 ] && has "schema v3" && has "migrate v4 --check" && ! has "ccdd8f8" && ! has "a1c3687"; } || { bad "'$c' on a v3 mine did not refuse toward migrate v4 (rc $RC): $OUT"; return; }
+  done
+  vrun validate
+  expect_block "VER-V3-MIGRATE"
+  expect_hasnt "examined:"
+  vrun validate --json
+  { [ "$RC" -eq 1 ] && has '"code":"VER-V3-MIGRATE"' && has '"examined":null'; } || { bad "validate --json on a v3 mine is not the JSON contract (rc $RC): $OUT"; return; }
+  [ "$before" = "$(cd "$W" && find . -path ./.weavedoc -prune -o -type f -print | LC_ALL=C sort | xargs sha256sum)" ] || { bad "a refusal wrote into the v3 mine"; return; }
+  vrun migrate v4 --check
+  expect_pass
+  vrun version
+  expect_pass
+  expect_has "a v3 mine is moved by 'migrate v4'"
+}
 block_schema_future_version() {
   # A schema newer than this runtime supports is fail-closed — guessing at a future format is
   # how silent corruption ships.
-  sed -i 's/^version: 3$/version: 4/' "$W/project.md"
-  sed -i 's/^version: 3/version: 4/' "$W/.weavedoc/config.yaml"
+  sed -i 's/^version: 4$/version: 5/' "$W/project.md"
+  sed -i 's/^version: 4/version: 5/' "$W/.weavedoc/config.yaml"
   vrun validate; expect_block "newer than this runtime"
 }
 block_schema_version_disagreement() {
   # project.md and config.yaml each carry a version; two records of one fact must agree.
-  sed -i 's/^version: 3$/version: 2/' "$W/project.md"
+  sed -i 's/^version: 4$/version: 2/' "$W/project.md"
   vrun validate; expect_block "disagree"
 }
 block_config_review_strength_range() {
@@ -2792,11 +3063,14 @@ pass_config_authority_absent_then_declared() {
   # and SILENT — the state of every mine that predates this axis, which is all of them. Declared:
   # green and NOT announced as an unknown key. That second assertion is the one a forgotten
   # `config.toplevel` entry breaks, and it breaks it in the worst direction: the value would
-  # validate against its enum while the same run tells the user the key is not a knob.
+  # validate against its enum while the same run tells the user the key is not a knob. (v4 port: at
+  # strict a consecrated document rests only on verified facts, so the pristine's legacy-only t001 is
+  # attested first — that rule is DOC-GROUND-INELIGIBLE's, not this case's.)
   sed -i '/^authority:/d' "$W/.weavedoc/config.yaml"
   vrun validate
   expect_pass
   expect_hasnt "authority"
+  ( cd "$W" && "${WDRUN[@]}" attest verified 2 one-pass t001 >/dev/null 2>&1 )
   printf 'authority: strict\n' >> "$W/.weavedoc/config.yaml"
   vrun validate
   expect_pass
@@ -2835,7 +3109,10 @@ block_date_leap() {
   vrun validate; expect_block "not a date"
 }
 pass_date_leap() {
+  # v4 port: a material edit moves its revision, so the fact grounded on it is `check` until a person
+  # rebinds it (plan §9.4) — the case records that review, then the leap day must validate.
   sed -i 's/^added: 2026-07-01$/added: 2024-02-29/' "$W/materials/m001/converted.md"
+  rebind1 || return
   vrun validate; expect_pass
 }
 block_truth_shaped_directory() {
@@ -2936,13 +3213,15 @@ e2e_empty_dir_survives_a_clone() {
   ok
 }
 block_retag_outside_root() {
-  # A write command refuses a target that resolves outside the project (WD-IO-001) — a
-  # redirected path may READ from wherever the user says; writing there is another matter.
+  # A write command refuses a target that resolves outside the project (WD-IO-001) — a redirected path
+  # may READ from wherever the user says; writing there is another matter. v4 port: the truths folder
+  # moved whole (card, evidence, history); truth apply refuses by name before any marker.
   mkdir -p "$W/../wd-esc-$$"
-  cp "$W/truths/t001.md" "$W/../wd-esc-$$/"
+  cp -r "$W/truths/." "$W/../wd-esc-$$/"
   sed -i "s|^  truths: truths$|  truths: ../wd-esc-$$|" "$W/.weavedoc/config.yaml"
   vrun retag 위약 위약담보
   expect_block "outside the project root"
+  [ ! -f "$W/.weavedoc-state/truth-apply.inflight.json" ] || bad "a marker was left by the refusal"
   rm -rf "$W/../wd-esc-$$"
 }
 acct_retag_symlink_guard() {
@@ -2956,13 +3235,17 @@ acct_retag_symlink_guard() {
   else expect_pass; fi
 }
 acct_retag_rollback() {
-  # Post-write validation fails (catalog removed — a break retag does not cause and cannot fix)
-  # → every edited file is restored; the tag rename must not survive a red validate.
-  rm -f "$W/catalog.md"
-  vrun retag 위약 위약담보
-  expect_block "rolled back"
-  OUT=$(cat "$W/truths/t001.md"); RC=0
-  expect_has "tags: [위약]"
+  # v4 port (0.12.0): retag is ONE truth apply. Stopped dead after its marker and before any write, the
+  # rename is undone by `truth abort` — every surface (card, project.md, plan) byte-identical, the
+  # marker gone. The v3 command's own post-validate rollback left with v3 retag.
+  sed -i 's/^required_tags: \[\]$/required_tags: [위약]/' "$W/project.md"
+  local before; before=$(cat "$W/truths/t001.md" "$W/project.md" "$W/documents/d1/plan.md" | sha256sum)
+  OUT=$( ( cd "$W" && $TO node "$REPO/tests/retag-faultinject.mjs" 위약 벌칙 marker ) 2>&1 ); RC=$?
+  [ "$RC" -eq 9 ] && [ -f "$W/.weavedoc-state/truth-apply.inflight.json" ] || { bad "the stop did not leave the marker (rc $RC): $OUT"; return; }
+  vrun truth abort
+  expect_pass
+  [ "$before" = "$(cat "$W/truths/t001.md" "$W/project.md" "$W/documents/d1/plan.md" | sha256sum)" ] || bad "abort did not restore every surface byte for byte"
+  [ ! -f "$W/.weavedoc-state/truth-apply.inflight.json" ] || bad "the marker survived the abort"
 }
 acct_retag_readonly_target_no_partial_state() {
   # §9's fault condition ("write failure injection leaves no partial state"), asserted as the DUAL
@@ -2985,33 +3268,33 @@ acct_retag_readonly_target_no_partial_state() {
   ok
 }
 acct_retag_write_fault_rolls_back() {
-  # Nth-write failure, injected through the operation seam (a PATH shim cannot reach node:fs):
-  # truths rewrite first, project.md second, and the fault lands on the SECOND write — so the
-  # boundary is entered with real half-applied state to roll back. Fully-before, rc!=0, no backup
-  # left, and the rollback is VERIFIED (byte equality), not assumed.
+  # v4 port: stopped after its FIRST file is written, the rename is half-applied. `truth abort` refuses
+  # (some files no longer hold their before bytes — deleting the marker would hide what it names), and
+  # `truth resume` finishes it from the marker: all three surfaces renamed, none left half-way.
   sed -i 's/^required_tags: \[\]$/required_tags: [위약]/' "$W/project.md"
-  OUT=$( ( cd "$W" && $TO node "$REPO/tests/retag-faultinject.mjs" 위약 벌칙 project.md ) 2>&1 ); RC=$?
-  [ "$RC" -eq 0 ] && bad "retag reported success around an injected write failure"
-  expect_has "rolled back"
-  [ "$(grep -m1 '^tags:' "$W/truths/t001.md")" = 'tags: [위약]' ] || bad "t001 tags not restored"
-  [ "$(grep -m1 '^required_tags:' "$W/project.md")" = 'required_tags: [위약]' ] || bad "project required_tags changed"
-  # The THIRD write surface too (cold review 2026-08-05): the code's postcondition covers plan.md,
-  # and an assertion that named only two surfaces would pass a half-state on the third.
-  [ "$(grep -m1 '^scope_tags:' "$W/documents/d1/plan.md")" = 'scope_tags: [위약]' ] || bad "plan scope_tags changed"
-  [ -z "$(ls -d "$W"/.retag-bak.* 2>/dev/null)" ] || bad "backup dir left after a verified rollback"
+  OUT=$( ( cd "$W" && $TO node "$REPO/tests/retag-faultinject.mjs" 위약 벌칙 file:0 ) 2>&1 ); RC=$?
+  [ "$RC" -eq 9 ] || { bad "the injected stop did not happen (rc $RC): $OUT"; return; }
+  vrun truth abort
+  { [ "$RC" -ne 0 ] && [ -f "$W/.weavedoc-state/truth-apply.inflight.json" ]; } || { bad "abort over half-applied bytes did not refuse (rc $RC): $OUT"; return; }
+  vrun truth resume
+  expect_pass
+  [ "$(grep -m1 '^tags:' "$W/truths/t001.md")" = 'tags: [벌칙]' ] || bad "t001 tags not renamed by the resume"
+  [ "$(grep -m1 '^required_tags:' "$W/project.md")" = 'required_tags: [벌칙]' ] || bad "project required_tags not renamed by the resume"
+  [ "$(grep -m1 '^scope_tags:' "$W/documents/d1/plan.md")" = 'scope_tags: [벌칙]' ] || bad "plan scope_tags not renamed by the resume"
+  [ ! -f "$W/.weavedoc-state/truth-apply.inflight.json" ] || bad "the marker survived the resume"
 }
 acct_retag_rollback_fault_preserves_backup() {
-  # The write fails AND the rollback's restore fails for the file that was already rewritten. The
-  # one honest outcome: keep the backup, name what could not be restored, refuse to say "as
-  # before". Deleting the backup here would be the only copy of the original going with it.
-  sed -i 's/^required_tags: \[\]$/required_tags: [위약]/' "$W/project.md"
-  OUT=$( ( cd "$W" && $TO node "$REPO/tests/retag-faultinject.mjs" 위약 벌칙 project.md t001.md ) 2>&1 ); RC=$?
-  [ "$RC" -eq 0 ] && bad "retag reported success around an injected write failure"
-  expect_has "rollback INCOMPLETE"
-  local b
-  b=$(ls -d "$W"/.retag-bak.* 2>/dev/null | head -1)
-  [ -n "$b" ] || { bad "backup dir was deleted though the rollback could not be verified"; return; }
-  grep -q '위약' "$b/truths__t001.md" || bad "backup does not hold the original t001"
+  # v4 port: the only copy of the original is never thrown away while a change is half-applied — the
+  # marker holds every planned file's before bytes, and it stays (abort refuses) until resume finishes;
+  # after it, each card's history keeps its before card.
+  OUT=$( ( cd "$W" && $TO node "$REPO/tests/retag-faultinject.mjs" 위약 벌칙 file:0 ) 2>&1 ); RC=$?
+  [ "$RC" -eq 9 ] || { bad "the injected stop did not happen (rc $RC): $OUT"; return; }
+  node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const f=p.files.find(x=>x.path==="truths/t001.md");process.exit(f&&Buffer.from(f.before,"base64").toString("utf8").includes("tags: [위약]")?0:1)' "$W/.weavedoc-state/truth-apply.inflight.json" || { bad "the marker does not hold the original card bytes"; return; }
+  vrun truth abort
+  [ "$RC" -ne 0 ] || { bad "abort deleted the marker over half-applied bytes"; return; }
+  vrun truth resume; expect_pass
+  vrun truth history t001
+  expect_has "< tags: [위약]"
 }
 block_plan_audience_invalid() {
   sed -i 's/^scope_tags: \[위약\]$/scope_tags: [위약]\naudience: 사외/' "$W/documents/d1/plan.md"
@@ -3102,16 +3385,17 @@ e2e_block_repair_missing_required() {
 }
 e2e_user_answer_chain() {
   # The ask loop's artifact chain: a user answer becomes a material, the material grounds a
-  # truth, the truth is cited — and the whole chain validates and consecrates.
+  # fact, the fact is cited — and the whole chain validates and consecrates. v4 port: the fact is
+  # written by truth apply (gather → map), its quote in the evidence file.
   mkdir -p "$W/materials/m002"
   printf -- '---\nid: m002\ntitle: 사용자 답변 — 지연 배상\norigin: user-answer\nrole: 계약서\ntopics: [지연]\nformat: md\nsource_path: inbox/answer.md\nadded: 2026-07-02\nstatus: converted\nsummary: 지연 배상 한도에 대한 사용자 답변.\n---\n\n지연 배상 한도는 계약금액의 20%%다.\n' > "$W/materials/m002/converted.md"
   printf '| m002 | 사용자 답변 — 지연 배상 | 계약서 | converted |\n' >> "$W/catalog.md"
-  printf -- '---\nid: t002\nclaim: "지연 배상 한도는 계약금액의 20%%다"\nsource: m002\ntags: [지연]\nprovenance: stated\n---\n\n지연 배상 한도는 계약금액의 20%%다.\n' > "$W/truths/t002.md"
-  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
+  v4card "지연 배상 한도는 계약금액의 20%다" 지연 "§답변" "지연 배상 한도는 계약금액의 20%다." m002 || return
+  printf '\n## m002\n\n- 답변: %s\n' "$NEWID" >> "$W/truths/coverage.md"
   mkdoc2
-  sed -i 's/^cited_truths: \[t001\]$/cited_truths: [t001, t002]/' "$W/documents/d2/plan.md"
-  printf -- '\n지연 배상 한도는 계약금액의 20%%다. <!-- t:t002 -->\n' >> "$W/documents/d2/draft.md"
-  mint
+  sed -i "s/^cited_truths: \[t001\]$/cited_truths: [t001, $NEWID]/" "$W/documents/d2/plan.md"
+  printf -- '\n지연 배상 한도는 계약금액의 20%%다. <!-- t:%s -->\n' "$NEWID" >> "$W/documents/d2/draft.md"
+  mint   # m002 was minted by hand above: the allocator must stand above it
   vrun seal-review d2 draft
   vrun consecrate d2;  expect_pass
   vrun validate;       expect_pass
@@ -3460,11 +3744,15 @@ block_sealreview_unclosed_fm_keeps_the_seal() {
   after=$(grep -c '^reviewed_\|^review_context_' "$W/documents/d1/review.md")
   [ "$before" = "$after" ] || bad "refused but still edited the file: seal fields went $before -> $after"
 }
-mknotruths() { # the fixture with its only truth gone, and every reference to it with it
-  rm -f "$W/truths/t001.md"
+mknotruths() { # the fixture with its only fact gone (through truth apply — its history kept), and every reference to it with it
   rm -rf "$W/documents/d1"
-  printf '# Coverage
-' > "$W/truths/coverage.md"
+  ( cd "$W" && node --input-type=module -e '
+    import { openMine } from "./.weavedoc/bin/lib/mine.mjs"; import { unitDigestV4 } from "./.weavedoc/bin/lib/truth-model.mjs"
+    import { writeFileSync } from "node:fs"
+    const m = openMine("./.weavedoc/bin", process.cwd())
+    writeFileSync(process.argv[1], JSON.stringify({ key: "user:t001:delete", reason: "fixture: the only fact removed", ops: [{ op: "delete", truth: "t001", expect: unitDigestV4(m, "t001") }] }))' "$WORK/notruths-$CASE.json" ) || { bad "mknotruths: could not build the change"; return 1; }
+  ( cd "$W" && "${WDRUN[@]}" truth apply "$WORK/notruths-$CASE.json" >/dev/null 2>&1 ) || { bad "mknotruths: truth apply refused the delete"; return 1; }
+  printf '# Coverage\n' > "$W/truths/coverage.md"
 }
 acct_reindex_empty_mine_writes_both_views() {
   # ISSUE-10 (measured in a Codex init, 2026-10-11): on a mine with no truth files yet, validate
@@ -3637,16 +3925,13 @@ block_reindex_unreadable_index_refuses() {
   expect_has "#"
 }
 acct_retag_rollback_resync_failure_named() {
-  # v0.5.1 external review P1-2. The rollback's own re-sync used to run unchecked, and the message
-  # still said "indexes re-synced" — combine a write fault with an index fault and the command
-  # claimed a sync that never happened. The restored tag files are byte-verified either way; what
-  # changes is the SENTENCE, which now says the re-sync failed and what to run.
-  sed -i 's/^required_tags: \[\]$/required_tags: [위약]/' "$W/project.md"
+  # v0.5.1 external review P1-2: a re-sync that failed must never be reported as done. v4 port: the
+  # rename lands (one truth apply), and when the index views cannot be regenerated the command says so
+  # and what to run — it never claims a sync that did not happen.
   rm -f "$W/truths/index.md"; mkdir "$W/truths/index.md"
   vrun retag 위약 벌칙
-  expect_block "index re-sync itself failed"
-  [ "$(grep -m1 '^tags:' "$W/truths/t001.md")" = 'tags: [위약]' ] || bad "t001 tags not restored"
-  [ -z "$(ls -d "$W"/.retag-bak.* 2>/dev/null)" ] || bad "backup dir left behind"
+  expect_has "the index views could not be regenerated"
+  [ "$(grep -m1 '^tags:' "$W/truths/t001.md")" = 'tags: [벌칙]' ] || bad "the rename did not land"
 }
 acct_resume_key_sees_directory_moves() {
   # Review #10: the key's path half hashed BASENAMES, so moving golden/version.txt into golden/z/
@@ -3855,14 +4140,16 @@ acct_consumer_pointer_lookup_reaches_the_named_mine() {
   # mine is emptied of cards, so the template's line must answer t001 from main there, and the same
   # line WITHOUT --root must not — the control that shows the flag is what reached main.
   local line run
-  line=$(grep -F 'pull <tag-or-keyword>' "$W/.weavedoc/templates/consumer-block.md" | sed -E 's/^[^`]*`([^`]*)`.*$/\1/')
+  # Since the RAG mine (P4) the lookup is `search` (cards and material lines in one packet); the
+  # `--root` duty and both legs below are unchanged.
+  line=$(grep -F 'search <query>' "$W/.weavedoc/templates/consumer-block.md" | sed -E 's/^[^`]*`([^`]*)`.*$/\1/')
   case "$line" in
-    'node "{MINE}/.weavedoc/bin/weavedoc.mjs" --root "{MINE}" pull <tag-or-keyword>') ;;
+    'node "{MINE}/.weavedoc/bin/weavedoc.mjs" --root "{MINE}" search <query>') ;;
     *) bad "the consumer pointer's lookup line is not the one this case runs: '$line'"; return ;;
   esac
   mkworktrees || return
   rm -f "$WTC/truths/t001.md"
-  run=${line//\{MINE\}/$NMAIN}; run=${run//<tag-or-keyword>/10%}
+  run=${line//\{MINE\}/$NMAIN}; run=${run//<query>/10%}
   OUT=$( ( cd "$WTB" && $TO sh -c "$run" ) 2>&1 ); RC=$?
   { [ "$RC" -eq 0 ] && has 't001'; } || { bad "from a project with no mine: rc $RC — $OUT"; return; }
   OUT=$( ( cd "$WTC" && $TO sh -c "$run" ) 2>&1 ); RC=$?
@@ -3947,10 +4234,10 @@ acct_version_names_its_capabilities() {
   # worktree support on.
   vrun version
   expect_pass
-  expect_has "capabilities: root-override"
+  expect_has "capabilities: root-override search selected-map propagate current-truth"
   vrun version --json
   expect_pass
-  expect_has '"capabilities":["root-override"]'
+  expect_has '"capabilities":["root-override","search","selected-map","propagate","current-truth"]'
 }
 acct_attest_judges_nothing_before_the_lock() {
   # THE CLASS GUARD for attest (v0.5.4, review #8 P1-2), same shape: a BOGUS id is a judgment
@@ -5103,16 +5390,18 @@ acct_adjudicate_ruled_ask_is_never_reopened() {
   expect_has "no open conflicts"
 }
 acct_adjudicate_card_against_line_ask_shape() {
-  # map's second shape: the card is the target and the uncarded line its candidate — never the card
-  # twice (once as the current value, once as a candidate).
+  # map's second shape: the card is the target, and BOTH sides are candidates — the card as it is now,
+  # then the uncarded line (RAG mine P1). Before P1 the card was never a candidate; it is now for the
+  # reason shape 2 already lists both cards: after the ruling the losing card may be edited or gone,
+  # and `weavedoc displace {conflict, candidate}` reads the losing span off the entry itself.
   adj_open
   printf '%s\n' '{"verdict": "ask", "cards": ["t017"], "lines": [{"material": "m002", "location": "제1조", "quote": "제1조 자료2의 조항 1은 유효하다."}], "issue": "카드와 자료가 맞선다"}' > "$W.verdicts.jsonl"
   vrun adjudicate "$W.verdicts.jsonl"
   expect_pass
   local c="$W/.weavedoc-state/conflicts.json"
   grep -qF '"t017"' "$c" || bad "the card is not the target"
-  [ "$(grep -c '"claim":' "$c")" = "1" ] || bad "the card was put among the candidates"
-  grep -qF '"source": "m002"' "$c" || bad "the line is not the candidate"
+  [ "$(grep -c '"claim":' "$c")" = "2" ] || bad "the entry does not carry both sides as candidates"
+  grep -qF '"source": "m002"' "$c" || bad "the line is not a candidate"
   ok
 }
 acct_adjudicate_finds_the_section_the_scanner_finds() {
@@ -5207,10 +5496,11 @@ acct_json_validate_diag() {
   expect_has '"code":"GATE-FINAL-DIGEST"'
 }
 acct_diag_code_human() {
-  # Human output carries the same code in brackets — citable, greppable, stable.
+  # Human output carries the same code in brackets — citable, greppable, stable. (v4 port: a byte
+  # appended to a card is a body on a card that must have none.)
   printf 'x\n' >> "$W/truths/t001.md"
   vrun validate
-  expect_block "[SEAL-QUOTE-MISSING]"
+  expect_block "[TRUTH-BODY-PRESENT]"
 }
 acct_json_scope() {
   vrun scope --json
@@ -5223,7 +5513,7 @@ acct_json_version() {
   vrun version --json
   expect_pass
   expect_has '"fingerprint"'
-  expect_has '"schema_version":3'
+  expect_has '"schema_version":4'
   # The version key carries the SemVer from `.weavedoc/VERSION`.
   local ver
   ver=$(tr -d ' \r\n' < "$W/.weavedoc/VERSION")
@@ -6058,13 +6348,13 @@ acct_smoke_locale() {
 acct_smoke_pull() {
   vrun pull 위약
   expect_pass
-  expect_has "t001"
-  expect_has "— 1 truth(s)"
+  expect_has "t001: 위약금은 계약금액의 10%다"
+  expect_has "current truths at"
 }
 acct_smoke_impact() {
   vrun impact m001
   expect_pass
-  expect_has "truths extracted from it"
+  expect_has "truths grounded on it"
   expect_has "t001"
 }
 acct_impact_shows_who_corrects_it() {
@@ -6122,53 +6412,41 @@ acct_status_untagged_open() {
   expect_has "missing an ownership tag"
 }
 pass_retag_leaves_body_alone() {
-  # S1 (R3): a truth whose BODY quotes a line shaped like a list field. retag rewrote the quote,
-  # the seal then failed on the tool's own edit, and the message blamed the user for laundering.
+  # S1 (R3): a fact whose QUOTE is a line shaped like a list field. retag rewrote the quote, the seal
+  # then failed on the tool's own edit, and the message blamed the user for laundering. v4 port: the
+  # quote lives in the evidence file, and retag re-puts cards keeping their evidence whole.
   sed -i 's/^제3조 대금은 5천만원으로 한다\.$/제3조 대금은 5천만원으로 한다.\ntags: [위약, 대금]/' "$W/materials/m001/converted.md"
-  printf -- '---\nid: t002\nclaim: "자료가 선언한 태그 줄"\nsource: m001\ntags: [대금]\n---\n\ntags: [위약, 대금]\n' > "$W/truths/t002.md"
-  printf -- '- 태그 선언 줄: t002\n' >> "$W/truths/coverage.md"
-  printf -- '- added: t002 (2026-07-30)\n' >> "$W/truths/changelog.md"
-  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
-  mint
+  rebind1 || return
+  v4card "자료가 선언한 태그 줄" 대금 "제3조" "tags: [위약, 대금]" || return
   vrun validate; expect_pass
   ( cd "$W" && "${WDRUN[@]}" retag 위약 벌칙 >/dev/null 2>&1 )
-  OUT=$(cat "$W/truths/t002.md")
-  expect_has "tags: [위약, 대금]"      # the BODY quote is untouched
-  expect_hasnt "tags: [벌칙, 대금]"    # nothing rewrote it
-  vrun validate; expect_pass           # and the seal still holds
+  OUT=$(cat "$W/truths/evidence/$NEWID.json")
+  expect_has '"quote": "tags: [위약, 대금]"'      # the quote is untouched
+  expect_hasnt "벌칙"                              # nothing rewrote it
+  OUT=$(grep -c 'tags: \[위약, 대금\]' "$W/materials/m001/converted.md"); RC=0
+  expect_has "1"                                   # nor the material line
 }
 pass_retag_still_rewrites_frontmatter() {
   ( cd "$W" && "${WDRUN[@]}" retag 위약 벌칙 >/dev/null 2>&1 )
   OUT=$(grep '^tags:' "$W/truths/t001.md"); expect_has "벌칙"
 }
 pass_crlf_retag() {
-  # The fixture holds an INTERIOR BLANK LINE on purpose, and the assertion counts CRs instead of
-  # detecting one (v0.5.1, external review P1-5): the old writer skipped empty lines when
-  # re-attaching CRs, so a CRLF file came back MIXED — one bare LF in the middle — and this case
-  # passed because "a CR survived somewhere" is true of a mangled file too. Command success is
-  # asserted as well: it was not, and a failing rename would have passed the old spelling.
-  printf -- '---\r\nid: t002\r\nclaim: "대금은 5천만원이다"\r\nsource: m001\r\ntags: [대금]\r\n---\r\n\r\n제3조 대금은 5천만원으로 한다.\r\n' > "$W/truths/t002.md"
-  # ...and t002 must be a truth the mine ACCEPTS, or retag's post-validate rejects and rolls back —
-  # at which point this case measures the ROLLBACK's byte preservation, not the writer's. That is
-  # exactly what the pre-v0.5.1 spelling had been doing without saying so: the old fixture failed
-  # validation (t002 missing from coverage), every run rolled back, and "CR survived" was true of
-  # the RESTORED file. The success assertion below is what forced this to the surface.
-  sed -i 's/^- 대금 조항: (아직 추출 안 함)$/- 대금 조항: t002/' "$W/truths/coverage.md"
-  # Counted with tr|wc -c, not grep (MSYS grep reads files in text mode, so CR patterns never fire)
-  # and not od (the od-token spelling miscounted on the macOS leg — cr=7 for a 9-CR file — and the
-  # fixture guard then failed the case for its own counter's sake). tr -cd is byte-exact on all
-  # three platforms; the redirect keeps MSYS text-mode out of the path.
+  # A CRLF file the rename rewrites keeps CRLF on every line — an interior blank line included (v0.5.1,
+  # external review P1-5: a mixed-EOL file came back). v4 port: the file under test is the plan (cards are
+  # written by truth apply in one canonical form; plan.md and project.md are the user's files).
+  sed -i 's/$/\r/' "$W/documents/d1/plan.md"
   crcount() { tr -cd '\r' < "$1" | wc -c | tr -d ' '; }
   lfcount() { tr -cd '\n' < "$1" | wc -c | tr -d ' '; }
-  local crb lfb; crb=$(crcount "$W/truths/t002.md"); lfb=$(lfcount "$W/truths/t002.md")
-  [ "$crb" = "$lfb" ] || { bad "fixture is not uniformly CRLF (cr=$crb lf=$lfb) — the case would prove nothing"; return; }
-  mint
-  vrun retag 대금 금액
+  local crb lfb; crb=$(crcount "$W/documents/d1/plan.md"); lfb=$(lfcount "$W/documents/d1/plan.md")
+  # (node, not grep: MSYS grep reads files in text mode, so a CR pattern never fires)
+  [ "$crb" = "$lfb" ] && node -e 'process.exit(require("fs").readFileSync(process.argv[1],"utf8").split("\n").includes("\r")?0:1)' "$W/documents/d1/plan.md" || { bad "fixture is not uniformly CRLF with an interior blank line (cr=$crb lf=$lfb)"; return; }
+  vrun retag 위약 벌칙
   expect_pass
-  local cra lfa; cra=$(crcount "$W/truths/t002.md"); lfa=$(lfcount "$W/truths/t002.md")
-  [ "$cra" = "$crb" ] && [ "$lfa" = "$lfb" ] || { OUT="$(cat -A "$W/truths/t002.md" | head -6)"; bad "line endings changed: cr $crb->$cra lf $lfb->$lfa — a mixed-EOL file is a whole-file diff waiting to happen"; return; }
-  [ "$(crcount "$W/truths/t001.md")" = 0 ] || { OUT="$(cat -A "$W/truths/t001.md" | head -4)"; bad "retag introduced CR into an LF file"; return; }
-  OUT="(line endings preserved both ways: cr=$cra lf=$lfa)"; ok
+  local cra lfa; cra=$(crcount "$W/documents/d1/plan.md"); lfa=$(lfcount "$W/documents/d1/plan.md")
+  [ "$cra" = "$lfa" ] && [ "$cra" -ge "$crb" ] || { OUT="$(cat -A "$W/documents/d1/plan.md" | head -8)"; bad "line endings changed: cr $crb->$cra lf $lfb->$lfa"; return; }
+  node -e 'process.exit(require("fs").readFileSync(process.argv[1],"utf8").split("\n").includes("scope_tags: [벌칙]\r")?0:1)' "$W/documents/d1/plan.md" || { OUT="$(cat -A "$W/documents/d1/plan.md" | head -8)"; bad "the rename did not land with its CR"; return; }
+  [ "$(crcount "$W/project.md")" = 0 ] || { bad "retag introduced CR into an LF file"; return; }
+  OUT="(line endings preserved: cr=$cra lf=$lfa)"; ok
 }
 pass_space_in_path() {
   # Lives under the per-run mktemp workspace like every other fixture — the trap cleans it, and
@@ -6201,14 +6479,16 @@ pass_shipped_templates() {
       -e 's/{YYYY-MM-DD}/2026-07-01/' -e 's/{collected|converted|verified|used|retracted}/converted/' \
       -e 's/{2-3 line summary}/최소 계약서./' -e 's/{converted content}/제7조 위약금은 10%로 한다./' \
       "$REPO/.weavedoc/templates/material.md" > "$p/materials/m001/converted.md"
-  sed -e 's/t{NNN}/t001/' -e 's/{one-sentence fact}/위약금은 10%다/' -e 's/^source: m{N}$/source: m001/' \
-      -e 's/{where in the source}/제7조/' -e 's/\[{tag1}, {tag2}\]/[위약]/' \
-      -e 's/{Verbatim quote from the source material pinning the exact claim — copy-pasted, never paraphrased.}/제7조 위약금은 10%로 한다./' \
-      "$REPO/.weavedoc/templates/truth.md" > "$p/truths/t001.md"
+  # v4 port (0.12.0): a card is never filled in by hand — the shipped change file (templates/truth-change.json)
+  # is applied as written below, and the card template is the shape truth apply writes: frontmatter only,
+  # no body, no schema-3 key.
+  awk '/^---[[:space:]]*$/{n++; next} n>=2 && /[^[:space:]]/{b=1} END{exit b}' "$REPO/.weavedoc/templates/truth.md" || { bad "the card template carries a body"; return; }
+  ! grep -q '^location:' "$REPO/.weavedoc/templates/truth.md" || { bad "the card template carries a schema-3 key"; return; }
+  printf '{\n  "version": 1,\n  "pending": []\n}\n' > "$p/.weavedoc-state/currency-review.json"
   sed -e 's/{doc-id}/d1/' -e 's/{report|proposal|review|research-log|...}/report/' \
       -e 's/{the project tone, copied here, unless this document overrides it — required, never blank}/담백/' \
       -e 's/{planned|drafting|reviewing|done|stale}/planned/' \
-      -e 's/{Section title}/개요/' \
+      -e 's/{Section title}/개요/' -e 's/ | must: {the tNNN ids this section has to carry — optional}//' \
       "$REPO/.weavedoc/templates/plan.md" > "$p/documents/d1/plan.md"
   # the tone sed above must actually FIRE — R4-N1: a stale placeholder pattern left the template
   # text in place, validate passed anyway, and the case covered nothing while claiming to.
@@ -6216,6 +6496,7 @@ pass_shipped_templates() {
   printf '# 자료 목록\n\n| id | 제목 |\n|---|---|\n| m001 | 계약서 |\n' > "$p/catalog.md"
   printf '# Coverage\n\n## m001\n\n- 위약금: t001\n' > "$p/truths/coverage.md"
   cp "$REPO/.weavedoc/templates/review.md" "$p/documents/d1/review.md"
+  ( cd "$p" && "${WDRUN[@]}" truth apply "$REPO/.weavedoc/templates/truth-change.json" >/dev/null 2>&1 ) || { bad "the shipped change file does not apply as written"; return; }
   ( cd "$p" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
   OUT=$( ( cd "$p" && $TO "${WDRUN[@]}" validate ) 2>&1 ); RC=$?
   expect_pass
@@ -6225,12 +6506,14 @@ pass_shipped_templates() {
 
 acct_clean() { vrun validate; expect_has "truths 1 (1 sealed)"; }
 acct_sealfail() {
-  printf -- '---\nid: t002\nclaim: "지체상금은 일 0.1%%다"\nsource: m001\ntags: [위약]\n---\n\n제9조 지체상금은 일 0.1%%로 한다.\n' > "$W/truths/t002.md"
-  ( cd "$W" && "${WDRUN[@]}" reindex >/dev/null 2>&1 )
+  # v4 port: one fact sealed, one whose evidence quote (hand-edited) is not in its material.
+  v4card "지체상금은 일 0.1%다" 위약 "제5조" "제5조 납품 기한은 2026년 12월 31일로 한다." || return
+  ev_quote "$NEWID" '제9조 지체상금은 일 0.1%로 한다.'
   vrun validate; expect_has "1 sealed · 1 seal FAILED"
 }
 acct_notchecked() {
-  sed -i 's/^source: m001$/source:/' "$W/truths/t001.md"
+  # v4 port: a fact whose evidence file is gone was never sealed against — not checked, not failed.
+  rm "$W/truths/evidence/t001.json"
   vrun validate; expect_has "← 1 NOT checked"
 }
 acct_no_truths_yet() {
@@ -7365,15 +7648,16 @@ acct_status_available_is_silent_on_a_settled_mine() {
   expect_hasnt "verify  "
 }
 acct_status_map_entry_counts_corroboration_as_mined() {
-  # Both reference fields, not one: `corroborated_by` is map's own output as much as `source` is,
+  # Both groundings, not one: a corroborating entry is map's own output as much as the primary is,
   # so a corroboration-only material has BEEN mined and must not be listed as map work. The first
-  # spelling read `source` alone — "no truth extracted yet" was true as a sentence and wrong as a
+  # spelling read the primary alone — "no truth extracted yet" was true as a sentence and wrong as a
   # work item (running map again would find nothing to do). Caught in the pre-push cold review.
+  # (v4 port: the corroboration is an evidence entry, added through truth apply.)
   mkdir -p "$W/materials/m002"
-  printf -- '---\nid: m002\ntitle: 보강\norigin: file\nrole: 계약서\ntopics: [x]\nformat: md\nsource_path: inbox/c.md\nadded: 2026-08-01\nstatus: converted\nsummary: 보강 전용 자료.\n---\n\n본문\n' > "$W/materials/m002/converted.md"
-  printf -- 'corroborated_by: [m002]\n' > "$W/.fm.add"
-  sed -i '/^source: /r '"$W"'/.fm.add' "$W/truths/t001.md"
-  rm -f "$W/.fm.add"
+  printf -- '---\nid: m002\ntitle: 보강\norigin: file\nrole: 계약서\ntopics: [x]\nformat: md\nsource_path: inbox/c.md\nadded: 2026-08-01\nstatus: converted\nsummary: 보강 전용 자료.\n---\n\n위약금은 계약금액의 10%%로 한다고 다시 확인했다.\n' > "$W/materials/m002/converted.md"
+  printf '| m002 | 보강 | 계약서 | converted |\n' >> "$W/catalog.md"
+  mint
+  ev_add t001 m002 "§보강" "위약금은 계약금액의 10%로 한다고 다시 확인했다." || return
   vrun status
   expect_pass
   expect_hasnt "map     "
@@ -7538,10 +7822,10 @@ block_gate_v2_mine_general_commands() {
   # A v2 mine gets ONE answer from every ordinary command — which migration path — and no verdict
   # about anything else: judging v2 bytes with v3 rules is the false green in miniature (a v2 card
   # satisfies every v3 required key while its whole state machinery stays invisible to v3 checks).
-  sed -i 's/^version: 3$/version: 2/' "$W/project.md"
-  sed -i 's/^version: 3/version: 2/' "$W/.weavedoc/config.yaml"
+  sed -i 's/^version: 4$/version: 2/' "$W/project.md"
+  sed -i 's/^version: 4/version: 2/' "$W/.weavedoc/config.yaml"
   vrun pull 위약
-  expect_block "v3-only"
+  expect_block "reads schema 4 only"
   vrun census
   expect_block "v2→v3 migrator"
   # THE COMMIT HASH IS THE CONTRACT — the v1 twin below has asserted its bridge hash since the
@@ -7561,8 +7845,8 @@ block_gate_v0_mine_names_the_v1_bridge_first() {
   # v3 problems and an `examined:` line about a v0 mine, and `pull` answered exit 0. The
   # executable spec always routed below-floor-and-not-2 to the v1 bridge first; these asserts are
   # what hold production to it.
-  sed -i 's/^version: 3$/version: 0/' "$W/project.md"
-  sed -i 's/^version: 3/version: 0/' "$W/.weavedoc/config.yaml"
+  sed -i 's/^version: 4$/version: 0/' "$W/project.md"
+  sed -i 's/^version: 4/version: 0/' "$W/.weavedoc/config.yaml"
   vrun pull 위약
   expect_block "v0.5.21"
   vrun validate
@@ -7573,8 +7857,8 @@ block_gate_v0_mine_names_the_v1_bridge_first() {
 block_gate_v1_mine_names_the_bridge() {
   # A v1 user needs the PINNED bridge runtime, not this one's migrator — directions to the wrong
   # door are worse than a refusal, so the commit hash itself is the contract.
-  sed -i 's/^version: 3$/version: 1/' "$W/project.md"
-  sed -i 's/^version: 3/version: 1/' "$W/.weavedoc/config.yaml"
+  sed -i 's/^version: 4$/version: 1/' "$W/project.md"
+  sed -i 's/^version: 4/version: 1/' "$W/.weavedoc/config.yaml"
   vrun status
   expect_block "a1c3687"
   vrun validate
@@ -7620,7 +7904,7 @@ acct_status_open_malformed_store_is_unknown() {
 block_truth_v2_field_is_structural() {
   # The optional-key list is descriptive, so the four dead v2 fields need their own tripwire — a
   # card wearing `status:` again is discarded machinery growing back, not an ignorable extra.
-  sed -i 's/^provenance: stated$/provenance: stated\nstatus: ok/' "$W/truths/t001.md"
+  sed -i 's/^tags: \[위약\]$/status: ok\ntags: [위약]/' "$W/truths/t001.md"
   vrun validate
   expect_block "TRUTH-V2-FIELD"
 }
@@ -7945,21 +8229,54 @@ acct_hook_gate_allows_with_owning_lease() {
   hgate s1 materials/m001/converted.md Edit
   expect_pass; expect_hasnt "$DENY"
 }
+acct_hook_gate_v4_facts_only_through_truth_apply() {
+  # Schema 4 (P3-B): a card, its evidence and its history are written by `truth apply` alone, so even
+  # the owning map lease cannot hand-edit them — while map's other truths/ files (coverage, changelog)
+  # stay its own. Differential: the same lease ALLOWS the card on the v3 fixture first, so the deny
+  # below is the schema rule's doing. The schema is judged by the runtime's own reader (project.md
+  # `version` through truth-model.mjs isV4 — Codex P3 review R14), never by a pattern of the hook's:
+  # every spelling the runtime reads as 4 denies, and a config line the runtime does not read for the
+  # schema decides nothing.
+  local p sp
+  _v4schema() { ( cd "$W" && node --input-type=module -e "import { openMine } from './.weavedoc/bin/lib/mine.mjs'; import { isV4 } from './.weavedoc/bin/lib/truth-model.mjs'; process.stdout.write(String(isV4(openMine('./.weavedoc/bin', process.cwd()))))" ); }
+  use_v3   # the v3 migration fixture is the differential's control (0.12.0: the pristine is v4)
+  hlease s1 weavedoc-map
+  hgate s1 truths/t001.md
+  expect_pass; expect_hasnt "$DENY"
+  sed -i 's/^version: 3/version: 4/' "$W/.weavedoc/config.yaml"
+  [ "$(_v4schema)" = false ] || { bad "fixture: the runtime read schema 4 from the config alone"; return; }
+  hgate s1 truths/t001.md
+  { [ "$RC" -eq 0 ] && ! has "$DENY"; } || { bad "the config's version line alone made the hook deny — the runtime still reads schema 3 (rc $RC): $OUT"; return; }
+  sed -i 's/^version: 4/  version: 4/' "$W/.weavedoc/config.yaml"
+  cp "$W/project.md" "$W/.project.v3"
+  for sp in 'version: 4' 'version:   4  ' 'version:	4' 'crlf'; do
+    cp "$W/.project.v3" "$W/project.md"
+    if [ "$sp" = crlf ]; then sed -i 's/^version: 3$/version: 4/; s/$/\r/' "$W/project.md"
+    else sed -i "s/^version: 3\$/$sp/" "$W/project.md"; fi
+    [ "$(_v4schema)" = true ] || { bad "fixture no-op: the runtime does not read '$sp' as schema 4"; return; }
+    for p in truths/t001.md truths/evidence/t001.json truths/history/t001.jsonl truths/history/changes.jsonl; do
+      hgate s1 "$p"
+      { [ "$RC" -eq 0 ] && has "$DENY" && has "truth apply"; } || { bad "project.md '$sp' (schema 4 to the runtime) let $p through the hook (rc $RC): $OUT"; return; }
+    done
+    hgate s1 truths/coverage.md
+    { [ "$RC" -eq 0 ] && ! has "$DENY"; } || { bad "project.md '$sp': map lost its own truths/coverage.md (rc $RC): $OUT"; return; }
+  done
+}
 acct_hook_ask_lease_owns_no_mine_path() {
   # weavedoc-ask writes nothing in the mine (0.8.0), so its lease opens no gated path — and it
   # REPLACES the lease before it: a session that mapped and then asked is gated by the answer it
   # moved to, and the refusal names the skill that owns the write. DIFFERENTIAL: the same write
-  # passes under map first, so the denials below are the ask lease's doing.
+  # passes under map first, so the denials below are the ask lease's doing (schema 4: map's own truths/coverage.md — a card is truth apply's under every lease).
   local p
   hlease s1 weavedoc-map
-  hgate s1 truths/t001.md
+  hgate s1 truths/coverage.md
   { [ "$RC" -eq 0 ] && ! has "$DENY"; } || { bad "control: a map lease did not open truths/ (rc $RC): $OUT"; return; }
   hlease s1 weavedoc-ask
-  for p in truths/t001.md materials/m001/converted.md documents/d1/plan.md questions.md gaps.md catalog.md; do
+  for p in truths/coverage.md materials/m001/converted.md documents/d1/plan.md questions.md gaps.md catalog.md; do
     hgate s1 "$p"
     { [ "$RC" -eq 0 ] && has "$DENY"; } || { bad "an ask lease let $p through (rc $RC): $OUT"; return; }
   done
-  hgate s1 truths/t001.md
+  hgate s1 truths/coverage.md
   expect_has 'weavedoc-map'
   expect_has 'its current lease is weavedoc-ask'
   # Codex reaches the same lease through the handshake the skill emits.

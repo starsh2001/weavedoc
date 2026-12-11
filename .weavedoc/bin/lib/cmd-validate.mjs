@@ -13,13 +13,16 @@
 import { statSync, realpathSync, readFileSync, readdirSync } from 'node:fs'
 import { bomFenceBytes, canonId, correctsRefs, isDate, isFence, isPlaceholder, inList, listField, fmVal, pipes, splitLines, U, M } from './core.mjs'
 import { DECLARATIONS, classifyIntake, intakeIndex, intakeLedgerPath } from './intake-ledger.mjs'
-import { join, materialIds, mdirFor, docIds, tfileFor, docFinalPath, contextDigest } from './mine.mjs'
-import { readCoverage } from './coverage-model.mjs'
+import { join, materialIds, mdirFor, docIds, tfileFor, docFinalPath, ledgerNameFaults, oddEntries, RUNTIME_SCHEMA, CANON_INT } from './mine.mjs'
+import { CURRENCY_FILE, INFLIGHT_FILE, MIGRATION_JOURNAL, contextDigestFor as contextDigest, docAuthority, docTruthIds, eligibility, evidenceFiles, historyChain, historyFiles, isV4, openModel, parseChangeLog, parseCurrencyReview, parseHistory, parseInflight, planMusts, readStateFile, unitDigestV4 } from './truth-model.mjs'
+import { coverageModeOf, readCoverage } from './coverage-model.mjs'
+import { adjudicationLines, loadEffects, parseRelationLines } from './current-effect.mjs'
+import { PROPAGATION_FILE, parsePropagation } from './cmd-propagate.mjs'
 import { hqFiles, readHumanQueues } from './hq-ledger.mjs'
 import { artifactDigest, ledgerIndex, ledgerRead } from './verify.mjs'
 import { parseReview } from './review-model.mjs'
 import { gapRegisterContract, parseGapText } from './gaps-register.mjs'
-import { verifiedUnitsContract } from './verified-units.mjs'
+import { readVerifiedUnits, verifiedUnitsContract } from './verified-units.mjs'
 import { fmvB as fmv, loadSchema, loadConfig } from './read.mjs'
 import { validateTruths } from './validate-truths.mjs'
 import { CONFLICTS_FILE, checkAgainstMine, maxConflictId, parseConflicts } from './conflict-store.mjs'
@@ -48,13 +51,13 @@ const rp = p => { try { return statSync(p).isDirectory() ? realpathSync(p) : '' 
 // tick. Its SIZE is asserted out loud below, because a truncated constant fails quietly.
 const SCH_KEYS = `config.enum.authority config.enum.completeness config.enum.detection config.enum.scale
 config.repeat.scales config.strength.range config.toplevel fm.placeholder humanqueue.enum.ownership
-humanqueue.enum.state material.fm.enum.origin material.fm.enum.stage material.fm.enum.status
+humanqueue.enum.state material.fm.enum.answer_basis material.fm.enum.origin material.fm.enum.stage material.fm.enum.status
 material.fm.required material.fm.required_when.research plan.fm.enum.status plan.fm.required
 plan.fm.enum.audience
 project.fm.required questions.enum.status review.enum.kind review.enum.reviewed_kind review.sections schema.version truth.fm.enum.provenance
 truth.fm.required verify.fm.enum.status verify.fm.required
-verify.ledger.file verify.ledger.origin.material verify.ledger.origin.truths verify.ledger.verdicts verify.sections verify.units.verified
-gaps.sections gaps.enum.kind`
+verify.ledger.file verify.ledger.origin.carry verify.ledger.origin.material verify.ledger.origin.truths verify.ledger.verdicts verify.sections verify.units.verified
+gaps.sections gaps.enum.kind coverage.mode.enum`
 
 // Bash word splitting on unquoted `$var` with the default IFS: split on ANY run of space, tab or
 // newline, and drop the empty fields. Several loops below depend on this being the splitting rule
@@ -178,6 +181,8 @@ function validateCoverage (m, { prob }, covPath, matIds, truthPaths) {
     const sectionId = section.materialId
     if (!mat.has(sectionId)) prob('COVERAGE-SECTION', M`truths/coverage.md  ${q(`## ${sectionId}`)} → no material folder`)
     hassec.set(norm(sectionId), sectionId)
+    const md = coverageModeOf(section)
+    for (const b of md.bad) prob('COVERAGE-MODE', M`truths/coverage.md:${b.line}  ${q(`## ${sectionId}`)} ${b.why} → one '- mode: full' or '- mode: selected' line (absent = full)`)
   }
   for (const event of coverage.events) {
     const line = event.text
@@ -337,7 +342,7 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
   }
 
   // --- the version gate, FIRST and decisive (schema v3, slice 1) --------------------------------
-  // This runtime is v3-only. A non-v3 mine is refused with ONLY the version problem and nothing
+  // This runtime is schema-4-only (0.12.0). A non-v4 mine is refused with ONLY the version problem and nothing
   // else, because judging v2 bytes with v3 rules is the false-green in miniature: v2 cards satisfy
   // every v3 required key, the v2 state machinery is invisible to v3 checks, and a v2 mine would
   // validate CLEAN minus this gate. Fail-closed means "no verdict", not "the other checks passed".
@@ -346,21 +351,47 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
     const cv = cfgB.flat.get('version') ?? ''
     // Spelled as one literal code per site (never a code-through-variable wrapper) so the uncoded
     // ratchet and the diagnostic-table scan keep seeing every code this gate can emit.
-    const refuse = () => { out(`✗ validate: ${problems} problem(s)`); return 1 }
-    if (pv === '' || /[^0-9]/.test(pv)) { prob('VER-NOT-INT', M`project.md version '${pv}' is not an integer — the schema version field is the negotiation handle, and without it no verdict about the rest is safe`); return refuse() }
-    if (cv === '' || /[^0-9]/.test(cv)) { prob('VER-NOT-INT', M`config version '${cv}' is not an integer`); return refuse() }
+    // Under --json the machine contract holds here too (WD-CLI-002): stdout carries ONLY the JSON
+    // object — the gate's refusal is a result with its one diagnostic and nothing examined (a v3 mine
+    // asked for `validate --json` used to get the human line, unparseable, 0.12.0 P4 gate).
+    const refuse = () => {
+      if (json) {
+        const ver = readOr(`${m.root}/.weavedoc/VERSION`).replace(/\n+$/, '')
+        const arr = rs => `[${rs.map(([c, msg]) => `{"code":"${jsonEsc(c)}","message":"${jsonEsc(msg)}"}`).join(',')}]`
+        out(Buffer.from(`{"output_schema_version":1,"command":"validate","version":"${jsonEsc(ver)}","schema_version":${m.schemaVer()},"result":"fail","problems":${problems},"examined":null,"diagnostics":${arr(diags)},"warnings":${arr(warns)}}`, 'latin1'))
+        return 1
+      }
+      out(`✗ validate: ${problems} problem(s)`); return 1
+    }
+    if (!CANON_INT.test(pv)) { prob('VER-NOT-INT', M`project.md version '${pv}' is not a canonical integer (digits, no sign, no leading zero) — the schema version field is the negotiation handle, and without it no verdict about the rest is safe`); return refuse() }
+    if (!CANON_INT.test(cv)) { prob('VER-NOT-INT', M`config version '${cv}' is not a canonical integer (digits, no sign, no leading zero)`); return refuse() }
     if (pv !== cv) { prob('VER-DISAGREE', M`project.md version (${pv}) and config.yaml version (${cv}) disagree — two records of one fact must agree; set both to what the mine's artifacts actually are`); return refuse() }
-    const sv = Number(sch('schema.version') || '3')
-    if (Number(pv) > sv) { prob('VER-FUTURE', M`project.md declares schema version ${pv}, newer than this runtime supports (≤${sv}) — upgrade the runtime bundle, never guess at a future format`); return refuse() }
+    // the runtime's ceiling (R2), never the mine's schema file; the rungs below are numeric (R1)
+    const sv = RUNTIME_SCHEMA; const n = Number(pv)
+    if (n > sv) { prob('VER-FUTURE', M`project.md declares schema version ${pv}, newer than this runtime supports (≤${sv}) — upgrade the runtime bundle, never guess at a future format`); return refuse() }
     // Below-floor is NUMERIC (a cold review measured a `version: 0` mine falling through the old
     // '1'/'2' enumeration into full v3 judgment): v2 takes the v2 bridge, everything below v2
     // takes the v1 bridge first — the same routing the executable spec always declared.
-    if (pv === '2') { prob('VER-V2-UPGRADE', M`this mine is schema v2 and this runtime is v3-only — migrate with the pinned bridge runtime v0.6.14 (commit ccdd8f8), the last bundle carrying the v2→v3 migrator; nothing here has judged the v2 contents`); return refuse() }
-    if (Number(pv) < 2) { prob('VER-V1-BRIDGE', M`this mine declares schema v${pv} and this runtime carries no reader below v3 — migrate with the pinned bridge runtime v0.5.21 (commit a1c3687): run its 'weavedoc upgrade' to reach v2, then the pinned v0.6.14 bridge (commit ccdd8f8) to reach v3`); return refuse() }
+    if (n === 2) { prob('VER-V2-UPGRADE', M`this mine is schema v2 and this runtime reads schema 4 only — migrate with the pinned bridge runtime v0.6.14 (commit ccdd8f8), the last bundle carrying the v2→v3 migrator, then with this runtime's 'migrate v4'; nothing here has judged the v2 contents`); return refuse() }
+    if (n < 2) { prob('VER-V1-BRIDGE', M`this mine declares schema v${pv} and this runtime carries no reader below v4 — migrate with the pinned bridge runtime v0.5.21 (commit a1c3687): run its 'weavedoc upgrade' to reach v2, then the pinned v0.6.14 bridge (commit ccdd8f8) to reach v3, then this runtime's 'migrate v4'`); return refuse() }
+    // Schema 3 (0.12.0): judged by no rule of this runtime — a v3 verdict here would be the false green
+    // the gate exists against. A migration in flight still says v3 (the version moves last), and is
+    // named as that state, not as a mine to start migrating.
+    if (n === 3) {
+      const jr = readStateFile(join(m.root, MIGRATION_JOURNAL))
+      if (jr.state === 'present') prob('MIGRATION-INFLIGHT', M`${MIGRATION_JOURNAL} exists — a schema migration started and has not finished; only 'weavedoc migrate' may resume or roll it back, and nothing else reads the mine as settled meanwhile`)
+      else if (jr.state === 'unreadable') prob('MIGRATION-INFLIGHT', M`${MIGRATION_JOURNAL} exists but cannot be read (${jr.why}) — whether a schema migration is unfinished is unknown, so nothing reads the mine as settled; inspect it by hand`)
+      else prob('VER-V3-MIGRATE', M`this mine is schema v3 and this runtime reads schema 4 (current truths) only — move it with 'weavedoc migrate v4 --check' (writes nothing), then '--apply' (backed up; '--rollback' restores the v3 bytes), then the semantic cleanup ('migrate v4 --worklist', weavedoc-map); nothing here has judged the v3 contents`)
+      return refuse()
+    }
   }
 
   let stateConf = null
   let stateSeq = null
+  let stateCurrency = null
+  // Past the gate the mine is schema 4 (0.12.0: the gate above refused v3 and below); the v3 branches
+  // below this point stay for the record and are reached by no public command.
+  const v4 = isV4(m)
   // --- the v3 state files: presence and hygiene ---------------------------------------------
   // Two machine-owned files are part of a v3 mine the way truths/ is: absent or malformed is a
   // structural problem, never "empty state" — a conflicts store that cannot be read must not read
@@ -375,13 +406,45 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
       if (!r.ok) {
         // ONE literal code for the surface (the ratchet and the diagnostic table see codes, not
         // variables); the model's own finer codes ride in the message where the repair needs them.
-        prob('STATE-MALFORMED', M`${relPath} does not parse as its contract: ${r.diagnostics.map(d => `${d.code} — ${d.detail}`).join(' · ')}`)
+        prob('STATE-MALFORMED', M`${relPath} does not parse as its contract: ${U(r.diagnostics.map(d => `${d.code} — ${d.detail}`).join(' · '))}`)
         return null
       }
       return r
     }
     stateConf = readState(CONFLICTS_FILE, parseConflicts, 'without it open disagreements have nowhere to block shipping from')
     stateSeq = readState(ID_SEQUENCES_FILE, parseIdSequences, 'without it a deleted id can be granted again and an old citation names a different fact')
+    // Schema 4: the currency-review ledger is REQUIRED, empty or not (plan §9.2). A deleted ledger
+    // must never read as "nothing pending" — the same rule conflicts.json keeps.
+    if (v4) stateCurrency = readState(CURRENCY_FILE, parseCurrencyReview, 'without it the pre-v4 scoped/record judgments awaiting a re-judgment have nowhere to stand, and their cards would read as settled')
+    // A migration journal means the mine is between two schemas (P2 writes it, version last), so it
+    // is checked on EITHER schema: a v3-declared mine mid-migration is not a clean v3 mine.
+    {
+      // ENOENT alone is absent: a directory wearing the name, or a read error, is a journal nobody can
+      // read — the same block, never a pass (readStateFile).
+      const jr = readStateFile(join(m.root, MIGRATION_JOURNAL))
+      if (jr.state === 'present') prob('MIGRATION-INFLIGHT', M`${MIGRATION_JOURNAL} exists — a schema migration started and has not finished; only 'weavedoc migrate' may resume or roll it back, and nothing else reads the mine as settled meanwhile`)
+      else if (jr.state === 'unreadable') prob('MIGRATION-INFLIGHT', M`${MIGRATION_JOURNAL} exists but cannot be read (${jr.why}) — whether a schema migration is unfinished is unknown, so nothing reads the mine as settled; inspect it by hand`)
+    }
+    if (v4) {
+      const ir = readStateFile(join(m.root, INFLIGHT_FILE))
+      if (ir.state === 'unreadable') prob('TRUTH-APPLY-INFLIGHT', U(`${INFLIGHT_FILE} exists but cannot be read (${ir.why}) — which cards are mid-write is unknown, so no card is read as settled`))
+      else if (ir.state === 'present') {
+        const r = parseInflight(ir.buf.toString('utf8'), m)
+        if (r.ok) prob('TRUTH-APPLY-INFLIGHT', U(`${INFLIGHT_FILE} records an unfinished truth apply (key '${r.key}', cards ${r.cards.join(' ') || '(none)'}) — resume it with the same command, or let its recovery check the files; until then those cards are not read as current`))
+        else prob('TRUTH-APPLY-INFLIGHT', U(`${INFLIGHT_FILE} exists but cannot be read (${r.diagnostics.map(d => d.code).join(', ')}) — which cards are mid-write is unknown, so no card is read as settled`))
+      }
+    }
+    // The propagation record is OPTIONAL (absent = no propagation has run; `propagate` then marks
+    // every document once) — but a present one that does not parse would make the next propagation
+    // read garbage as "what was known", so it is the same STATE-MALFORMED.
+    {
+      let text = null
+      try { text = readFileSync(join(m.root, PROPAGATION_FILE), 'utf8') } catch { text = null }
+      if (text !== null) {
+        const r = parsePropagation(text)
+        if (!r.ok) prob('STATE-MALFORMED', M`${PROPAGATION_FILE} does not parse as its contract: ${U(r.diagnostics.map(d => `${d.code} — ${d.detail}`).join(' · '))}`)
+      }
+    }
     const conf = stateConf
     if (conf !== null && conf.open.length > 0) {
       const ids = conf.open.map(e => e.id).join(' ')
@@ -419,6 +482,15 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
     // nothing to report an examined count about. Contract, reproduced as measured.
     out(`✗ validate: ${problems} problem(s)`)
     return 1
+  }
+  // A ledger name that is a path would be opened outside its folder (ISSUE-12) — the same "no
+  // schema, no verdict" return, before anything below opens either ledger.
+  const lnBad = ledgerNameFaults(m)
+  for (const [k, v] of lnBad) prob('SCHEMA-UNREADABLE', M`${U(m.schemaPath)}  ${k} '${v}' is not one file name (no '/', '\\', ':', '.' or '..') — a ledger outside its folder is evidence the mine does not hold. Restore the shipped value before trusting any verdict`)
+  if (lnBad.length) { out(`✗ validate: ${problems} problem(s)`); return 1 }
+  // An entry the populations refuse by name is shown, never silently left out (ISSUE-12).
+  for (const [k, dir] of [['materials', m.materials], ['documents', m.documents]]) {
+    for (const n of oddEntries(dir)) prob('ENTRY-NAME', M`${U(dir)}/${U(n)}  is not one name (it holds a path separator) — it is not read as a ${k === 'materials' ? 'material' : 'document'}, and nothing it points at is opened; rename or remove it`)
   }
 
   // --- project.md ---
@@ -478,6 +550,8 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
     if (!isRole(fmv(f, 'role'))) prob('MAT-ROLE', M`${U(f)}  role '${fmv(f, 'role')}' not in project.md roles`)
     const stage = fmv(f, 'stage')
     if (stage !== '' && !inList(stage, sch('material.fm.enum.stage'))) prob('MAT-ENUM', M`${U(f)}  stage '${stage}' invalid → use ${sch('material.fm.enum.stage')}`)
+    const basis = fmv(f, 'answer_basis')
+    if (basis !== '' && !inList(basis, sch('material.fm.enum.answer_basis'))) prob('MAT-ENUM', M`${U(f)}  answer_basis '${basis}' invalid → use ${sch('material.fm.enum.answer_basis')} (absent = truths: the material answers only through its cards)`)
     // origin: research — the machine gathered this, so the record must let a cold reviewer re-reach
     // the source. Without url+retrieved_at a fetched value is indistinguishable from something the
     // user said, and a real run filed searched astronomical data as 'user-answer'.
@@ -595,7 +669,7 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
   let counts = { ntruthfile: 0, nsealed: 0, nsealfail: 0 }
   if (isDirAt(m.truths) && globbed.length > 0) {
     counts = validateTruths(m, {
-      prob, sch, retracted, research, reqtags, reqtagsB,
+      prob, sch, retracted, research, reqtags, reqtagsB, v4,
       // Lifted into the byte domain here, once: they are path fragments (decoded) that get
       // interpolated into byte-domain messages inside the pass.
       mroot: U(m.materials.startsWith(`${m.root}/`) ? m.materials.slice(m.root.length + 1) : m.materials),
@@ -641,6 +715,82 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
     // carries `resolution:` at all is TRUTH-V2-FIELD, judged in the truths pass.)
   }
 
+  // --- schema 4: every card's grounding, its history, and the files only v4 owns --------------------
+  // The truth model judges; this block only names what it found, with the model's own codes. The
+  // seal counts in the accounting line come from HERE on a v4 mine: a card is sealed when every
+  // quoted evidence entry is verbatim in its material, unchecked when its evidence cannot be read.
+  let model = null
+  const truthsRelV = m.truths.startsWith(`${m.root}/`) ? m.truths.slice(m.root.length + 1) : m.truths
+  if (v4) {
+    model = openModel(m)
+    let nsealed = 0; let nsealfail = 0; let legacyN = 0; const legacyIds = []
+    const grouped = new Map()
+    for (const tf of truthPaths) {
+      const id = tf.slice(tf.lastIndexOf('/') + 1).replace(/\.md$/, '')
+      if (!/^t[0-9]{3,}$/.test(id)) continue   // a non-canonical name is TRUTH-ID-NONCANON already
+      const r = model.evidenceDiagnostics(id)
+      if (r.checked) { if (r.sealed) nsealed++; else nsealfail++ }
+      for (const d of r.out) {
+        if (d.code === 'EVIDENCE-LEGACY-UNQUOTED') { legacyN++; if (!legacyIds.includes(id)) legacyIds.push(id); continue }
+        // A STATE the mine is legitimately in (not damage) is shown once per material, not once per card:
+        // a correction aimed at a whole material can put hundreds of facts in check, and a line per fact
+        // buries every other warning. The axis already keeps each of those facts out of use.
+        if (d.code === 'EVIDENCE-REV-CHANGED' || d.code === 'EVIDENCE-CORRECTION-UNREVIEWED') { const k = `${d.code}|${d.material}`; const g = grouped.get(k) ?? { code: d.code, material: d.material, ids: [], reasons: new Set() }; if (!g.ids.includes(id)) g.ids.push(id); g.reasons.add(d.reason); grouped.set(k, g); continue }
+        const msg = U(`${truthsRelV}/evidence/${id}.json  ${d.detail}`)
+        // One literal code per call site (the uncoded ratchet and the diagnostic table read codes,
+        // not variables) — the model's code picks the site.
+        switch (d.code) {
+          case 'EVIDENCE-MISSING': prob('EVIDENCE-MISSING', msg); break
+          case 'EVIDENCE-MALFORMED': prob('EVIDENCE-MALFORMED', msg); break
+          case 'EVIDENCE-SOURCE-MISMATCH': prob('EVIDENCE-SOURCE-MISMATCH', msg); break
+          case 'EVIDENCE-MATERIAL-DANGLING': prob('EVIDENCE-MATERIAL-DANGLING', msg); break
+          case 'EVIDENCE-MATERIAL-UNREADABLE': prob('EVIDENCE-MATERIAL-UNREADABLE', msg); break
+          case 'EVIDENCE-QUOTE-MISSING': prob('EVIDENCE-QUOTE-MISSING', msg); break
+          case 'EVIDENCE-SPLIT-BLOCK': prob('EVIDENCE-SPLIT-BLOCK', msg); break
+          case 'EVIDENCE-QUOTE-FRAGMENT': prob('EVIDENCE-QUOTE-FRAGMENT', msg); break
+          case 'EVIDENCE-ANCHOR': prob('EVIDENCE-ANCHOR', msg); break
+          case 'EVIDENCE-SUPPORT-RETRACTED': warn('EVIDENCE-SUPPORT-RETRACTED', msg); break
+          default: prob('EVIDENCE-MALFORMED', U(`${truthsRelV}/evidence/${id}.json  unclassified finding ${d.code}: ${d.detail}`))
+        }
+      }
+    }
+    for (const g of [...grouped.values()].sort((x, y) => x.material < y.material ? -1 : x.material > y.material ? 1 : x.code < y.code ? -1 : 1)) {
+      const msg = U(`${g.ids.length} fact(s) grounded on ${g.material} (${g.ids.slice(0, 12).join(' ')}${g.ids.length > 12 ? ' …' : ''}): ${[...g.reasons].slice(0, 3).join(' · ')}${g.reasons.size > 3 ? ' · …' : ''} — each is check, not usable, until it is re-grounded or rebound with a recorded reason`)
+      if (g.code === 'EVIDENCE-REV-CHANGED') warn('EVIDENCE-REV-CHANGED', msg); else warn('EVIDENCE-CORRECTION-UNREVIEWED', msg)
+    }
+    if (legacyN > 0) warn('EVIDENCE-LEGACY-UNQUOTED', U(`${legacyN} evidence entr${legacyN === 1 ? 'y is' : 'ies are'} a v3 corroboration id with no quote (${legacyIds.slice(0, 20).join(' ')}${legacyIds.length > 20 ? ' …' : ''}) — kept as the record it is, never counted as live support; quoting it is map's work`))
+    counts = { ...counts, nsealed, nsealfail }
+
+    // Files in truths/evidence/ and truths/history/ that belong to no card, or are not one name.
+    const cardSet = new Set(truthPaths.map(tf => tf.slice(tf.lastIndexOf('/') + 1).replace(/\.md$/, '')))
+    for (const n of evidenceFiles(m)) {
+      const mm = /^(t[0-9]{3,})\.json$/.exec(n)
+      if (mm === null || !isFileAt(join(m.truths, 'evidence', n))) prob('EVIDENCE-NAME', U(`${truthsRelV}/evidence/${n}  is not an evidence file name (tNNN.json, a regular file) — nothing reads it, so whatever it holds grounds nothing`))
+      else if (!cardSet.has(mm[1])) prob('EVIDENCE-ORPHAN', U(`${truthsRelV}/evidence/${n}  grounds no card — ${mm[1]}.md does not exist. A card and its evidence are written and deleted together (truth apply); a leftover is an interrupted or hand-made write`))
+    }
+    for (const n of historyFiles(m)) {
+      const mm = /^(t[0-9]{3,})\.jsonl$/.exec(n)
+      const hp = join(m.truths, 'history', n)
+      // the change log: one line per committed change, the decisions whole (truth apply)
+      if (n === 'changes.jsonl' && isFileAt(hp)) {
+        const cl = parseChangeLog(readFileSync(hp))
+        if (!cl.ok) prob('HISTORY-MALFORMED', U(`${truthsRelV}/history/changes.jsonl  ${cl.diagnostics.map(d => `${d.code} — ${d.detail}`).join(' · ')} — the change log holds every decision applied and every key used; a damaged one cannot say what was decided`))
+        continue
+      }
+      if (mm === null || !isFileAt(hp)) { prob('HISTORY-NAME', U(`${truthsRelV}/history/${n}  is not a history file name (tNNN.jsonl, a regular file)`)); continue }
+      const r = parseHistory(readFileSync(hp), mm[1])
+      if (!r.ok) { prob('HISTORY-MALFORMED', U(`${truthsRelV}/history/${n}  ${r.diagnostics.map(d => `${d.code} — ${d.detail}`).join(' · ')} — the record of past values is machine-owned; a damaged one cannot say what was replaced`)); continue }
+      const ch = historyChain(r.entries, cardSet.has(mm[1]) ? unitDigestV4(m, mm[1]) : null)
+      if (!ch.ok) warn('HISTORY-CHAIN', U(`${truthsRelV}/history/${n}  ${ch.why} — the history does not end at the current card; a change was made outside truth apply, or a history line is missing (audit warning: history never decides what is current)`))
+    }
+    // Every card a currency review names must exist: a review of a card nobody holds closes nothing.
+    if (stateCurrency !== null) {
+      for (const e of stateCurrency.pending) {
+        for (const c of e.cards) if (!cardSet.has(c)) prob('CURRENCY-DANGLING', U(`${CURRENCY_FILE}  ${e.id} names ${c}, which does not exist — re-judge the entry (truth apply) rather than leaving a review of nothing`))
+      }
+    }
+  }
+
   // --- v3 state cross-checks: the allocator tripwire, and dangling store references -----------
   // Judged HERE, after the walks, because both need the mine's id population: `next ≤ observed
   // max` means the next grant collides with an id that already exists (an allocator left behind
@@ -653,7 +803,7 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
       conflict: stateConf === null ? 0 : maxConflictId({ open: stateConf.open })
     }
     for (const d of checkAgainstObserved(stateSeq.next, obs)) {
-      prob('IDSEQ-BEHIND', M`${ID_SEQUENCES_FILE}  ${d.detail}; bump the counter above every observed id before any new grant`)
+      prob('IDSEQ-BEHIND', M`${ID_SEQUENCES_FILE}  ${U(d.detail)}; bump the counter above every observed id before any new grant`)
     }
   }
   if (stateConf !== null) {
@@ -1037,6 +1187,56 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
     }
   }
 
+  // --- schema 4: the document gate reads the facts' CURRENT eligibility -----------------------------
+  // plan §9.5 and discussion §10: required_truths must each exist and be usable at the document's
+  // authority; a consecrated final may rest only on usable facts and must cite every required one.
+  // Eligibility is judged here, from the current files, every time — never frozen into a digest.
+  if (v4) {
+    if (model === null) model = openModel(m)
+    for (const d of docIds(m)) {
+      const ids = docTruthIds(m, d)
+      const auth = docAuthority(m, d)
+      const final = docFinalPath(m, d)
+      for (const t of ids.required) {
+        const a = /^t[0-9]{3,}$/.test(t) ? model.assess(t) : { exists: false }
+        if (!a.exists) { prob('PLAN-REQUIRED-MISSING', U(`documents/${d}/plan.md  required_truths names ${t}, which does not exist — a required fact that was removed is a gap in this document, not a requirement met`)); continue }
+        const el = eligibility(a, auth)
+        if (!el.ok) prob('PLAN-REQUIRED-INELIGIBLE', U(`documents/${d}/plan.md  required truth ${t} is not usable at authority ${auth} (${el.blockers.join(', ')}) — resolve that state, or re-plan; a required fact is never skipped because it became unusable`))
+        if (final !== null && !ids.cited.includes(t)) prob('PLAN-REQUIRED-UNCITED', U(`documents/${d}/plan.md  required truth ${t} is not among the final's cited_truths — the consecrated document leaves out a fact its plan made mandatory`))
+      }
+      // section `must:` ↔ required_truths (plan §9.5): every specific fact a section names must be in
+      // required_truths — the list the gate, the digest and propagation read — and is checked like one
+      {
+        const req = ids.required
+        const dupReq = req.filter((t, i) => req.indexOf(t) !== i)
+        if (dupReq.length) prob('PLAN-REQUIRED-DUP', U(`documents/${d}/plan.md  required_truths names ${[...new Set(dupReq)].join(' ')} more than once`))
+        const notes = planMusts(m, d)
+        for (const s of notes) for (const k of s.dupFields) prob('PLAN-NOTE-FIELD-DUP', U(`documents/${d}/plan.md:${s.line}  §${s.section} the section note writes '${k}:' more than once — which one the section means is not known; keep one`))
+        const musts = notes.filter(s => s.must)
+        const named = new Set()
+        for (const s of musts) {
+          for (const x of s.bad) prob('PLAN-MUST-NOT-ID', U(`documents/${d}/plan.md:${s.line}  §${s.section} must: '${x}' is not a truth id (tNNN)`))
+          for (const x of s.dup) prob('PLAN-MUST-DUP', U(`documents/${d}/plan.md:${s.line}  §${s.section} must: names ${x} twice`))
+          for (const t of s.ids) {
+            named.add(t)
+            if (!req.includes(t)) { prob('PLAN-MUST-NOT-REQUIRED', U(`documents/${d}/plan.md:${s.line}  §${s.section} must: names ${t}, which required_truths does not — the gate, the digest and propagation read required_truths; add it there`)); continue }
+            const a = /^t[0-9]{3,}$/.test(t) ? model.assess(t) : { exists: false }
+            if (a.exists && s.tags.length && !a.card.tags.some(x => s.tags.includes(x))) warn('PLAN-MUST-OUT-OF-SCOPE', U(`documents/${d}/plan.md:${s.line}  §${s.section} must: ${t} carries none of the section's tags (${s.tags.join(', ')}) — a fact outside the section's range; check the tags or the section`))
+          }
+        }
+        if (musts.length) for (const t of req) if (!named.has(t)) warn('PLAN-REQUIRED-NO-SECTION', U(`documents/${d}/plan.md  required truth ${t} is named by no section's must: — say which section carries it`))
+      }
+      if (final !== null) {
+        for (const t of ids.cited) {
+          const a = /^t[0-9]{3,}$/.test(t) ? model.assess(t) : { exists: false }
+          if (!a.exists) continue   // a cited id with no card is the gate's `unsupported`; seals catch the move
+          const el = eligibility(a, auth)
+          if (!el.ok) prob('DOC-GROUND-INELIGIBLE', U(`documents/${d}  the final cites ${t}, which is not usable at authority ${auth} now (${el.blockers.join(', ')}) — a consecrated document may rest only on current, settled, soundly grounded facts`))
+        }
+      }
+    }
+  }
+
   // --- completeness warranty wiring (WD-COR-004) ---
   // `fidelity.completeness: required` turns the OPEN gap register into a gate input. The default
   // (off) keeps fill-or-accept non-blocking. required + a consecrated output + (no register at all |
@@ -1134,8 +1334,19 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
     prob('VERIFY-SECTION', U('truths/verify.md exists but is not a readable file (a directory wearing its name) — its records are in an unknown state, which is not the same as never-verified; fix the path first'))
   }
   if (isFileAt(vmd)) {
+    // not-run is the one state with no run behind it (a ruling recorded before the first verify):
+    // round 0 and an empty verified_at are REQUIRED there and accepted nowhere else, so no other
+    // state's conditions move.
+    const notRun = fmv(vmd, 'status') === 'not-run'
+    if (notRun) {
+      if (fmv(vmd, 'round') !== '0') prob('VERIFY-NOTRUN', M`truths/verify.md  status not-run with round '${fmv(vmd, 'round')}' — a file no verify has opened is round 0`)
+      if (fmv(vmd, 'verified_at') !== '') prob('VERIFY-NOTRUN', M`truths/verify.md  status not-run with verified_at '${fmv(vmd, 'verified_at')}' — nothing was verified, so no date may stand there`)
+      const vu = readVerifiedUnits(vmd, verifiedUnitsContract(m.sch))
+      if (vu.readable && vu.coveredIds.length > 0) prob('VERIFY-NOTRUN', M`truths/verify.md  status not-run but ## Verified units covers ${vu.coveredIds.length} unit(s) — a verified unit means a verify ran`)
+    }
     for (const k of pipes(sch('verify.fm.required'))) {
       const v = fmv(vmd, k)
+      if (notRun && (k === 'verified_at' || k === 'round')) continue
       if (v === '') { prob('FM-MISSING', M`truths/verify.md  frontmatter '${k}' missing`); continue }
       if (k === 'verified_at' && !isDate(v)) prob('DATE-INVALID', M`truths/verify.md  verified_at '${v}' is not a date (YYYY-MM-DD, zero-padded, real month and day) — a field the format calls a date and nobody reads as one is a field that can say anything`)
     }
@@ -1157,6 +1368,19 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
         if (want.has(k)) prob('VERIFY-SECTION', M`truths/verify.md  required section '${k}' missing (verify.sections)`)
       }
     }
+    // [displaced]/[released] lines carry a ruling's CURRENT effect; one that does not parse would be
+    // read by nobody, and the rejected span would answer again — so it blocks, like a bad ledger row.
+    const eff = loadEffects(m)
+    for (const x of eff.malformed) prob('ADJ-EFFECT-MALFORMED', M`truths/verify.md:${x.line}  a [displaced]/[released] line that does not parse — only 'weavedoc displace' writes these; restore its spelling from Git`)
+    // the judged pairs (schema 4 relations), read by the same structural reader the current-truth
+    // packets use: a line they cannot read refuses every answer, so validate names it (P3 re-review R4)
+    if (isV4(m)) {
+      const adj = adjudicationLines(m)
+      for (const n of adj.relOutside ?? []) prob('ADJ-RELATION-MALFORMED', M`truths/verify.md:${n}  a [record]/[bind]/[scoped] line outside every '## Adjudications' section — a pair no reader applies; search, list and pull refuse until it is back under that heading (an example belongs in a closed comment or a fence)`)
+      for (const x of parseRelationLines(adj.lines).malformed) prob('ADJ-RELATION-MALFORMED', M`truths/verify.md:${x.line}  a [record]/[bind]/[scoped] line that does not parse — ${U(x.why)}; only 'weavedoc adjudicate' writes these, so restore its spelling from Git; search, list and pull refuse until then`)
+    }
+    for (const n of eff.outside) prob('ADJ-EFFECT-MALFORMED', M`truths/verify.md:${n}  a [displaced]/[released] line outside every '## Adjudications' section — no reader applies it, so no fragment of this mine answers until it is back under that heading`)
+    for (const d of eff.pending) warn('DISPLACED-PENDING', M`truths/verify.md:${d.line}  displacement ${d.key} on ${d.material} is pending (${d.reason}) — that section answers nothing until 'weavedoc displace' rebinds or releases it with the user's words`)
   }
 
   // --- Human queue state and ownership tags (truths/verify.md AND documents/*/review.md) ---

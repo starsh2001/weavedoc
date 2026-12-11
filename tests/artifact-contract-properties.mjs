@@ -49,6 +49,10 @@ groups++
   const v2 = resolveArtifactVersion('2', '2')
   check(!v2.ok && v2.code === 'VERSION-BELOW-FLOOR' && v2.detail.includes(V2_BRIDGE.commit) && !v2.detail.includes(V1_BRIDGE.commit),
     'a v2 mine was not routed to the pinned v2→v3 bridge', v2)
+  const v3 = resolveArtifactVersion('3', '3')
+  check(!v3.ok && v3.code === 'VERSION-BELOW-FLOOR' && v3.detail.includes("'migrate v4'") && !v3.detail.includes(V2_BRIDGE.commit) && !v3.detail.includes(V1_BRIDGE.commit),
+    'a v3 mine was not routed to this runtime\'s migrate v4 (or was sent to a bridge that stops at v3)', v3)
+  check(v2.detail.includes("'migrate v4'"), 'the v2 route does not continue to migrate v4', v2)
   for (const [p, c] of [['1', '1'], ['0', '0']]) {
     const r = resolveArtifactVersion(p, c)
     check(!r.ok && r.code === 'VERSION-BELOW-FLOOR' && r.detail.includes(V1_BRIDGE.commit),
@@ -64,11 +68,13 @@ groups++
     'absent fields were not treated as missing')
 }
 
-// ---- 2. the supported set is the v3-only runtime the flip shipped -------------------------------
+// ---- 2. the supported set is 0.12.0's: schema 4 only ---------------------------------------------
+// 0.12.0 (current-truth plan §6–§7): v3 left the set and is a refusal toward `migrate v4`.
+// Pinned exactly so an accidental widening (v3 read again) or narrowing goes red.
 groups++
 {
-  check(SUPPORTED_ARTIFACT_VERSIONS.join(',') === '3' && ARTIFACT_FLOOR === 3 && ARTIFACT_MAX === 3,
-    'the supported set is not the v3-only runtime the flip shipped', { SUPPORTED_ARTIFACT_VERSIONS, ARTIFACT_FLOOR, ARTIFACT_MAX })
+  check(SUPPORTED_ARTIFACT_VERSIONS.join(',') === '4' && ARTIFACT_FLOOR === 4 && ARTIFACT_MAX === 4,
+    'the supported set is not 0.12.0\'s (schema 4 only)', { SUPPORTED_ARTIFACT_VERSIONS, ARTIFACT_FLOOR, ARTIFACT_MAX })
 }
 
 console.log(`artifact-contract-properties: groups=${groups} cases=${cases}`)

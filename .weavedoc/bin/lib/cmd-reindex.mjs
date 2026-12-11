@@ -80,14 +80,10 @@ function records (truthsDir, files) {
 // the BMP (a tag holding an emoji would sort into a different section).
 const bytewise = (a, b) => Buffer.compare(Buffer.from(a, 'latin1'), Buffer.from(b, 'latin1'))
 
-export function cmdReindex (m, out, errln, argv) {
-  // A typo used to be silently ignored — `reindex --chek` meant "read-only check" to the user and
-  // "rewrite both index files" to the tool. A write command must not guess.
-  const a1 = argv[0] ?? ''
-  if (a1 !== '' && a1 !== '--check') { errln('usage: weavedoc reindex [--check]'); return 2 }
-  if ((argv[1] ?? '') !== '') { errln('usage: weavedoc reindex [--check]'); return 2 }
-  const check = a1 === '--check'
-
+// The two generated views, computed from the mine without writing anything. null: no truths
+// directory to index into. migrate records these bytes in a manifest generation BEFORE it writes
+// them, so a resumed run compares against fixed bytes and never regenerates over a user's edit.
+function regenerate (m) {
   // EVERY glob match on disk, including a DIRECTORY wearing a truth filename (fixed 2026-08-04,
   // caught by the corpus scale, since retired with the bash runtime it compared against). The bash side counted with `ls "$TRUTHS"/t[0-9]*.md`, the same
   // expression census uses, and a directory is in that list — so bash refuses with
@@ -104,7 +100,7 @@ export function cmdReindex (m, out, errln, argv) {
   // and the measured way out was a hand-written index. The same early return kept a deleted LAST
   // truth's entry in index.md, so IDX-SYNC told the user to run the command that would not clear
   // it. Only a missing truths directory is left with nothing to write into.
-  if (files.length === 0 && !isDir(m.truths)) { out('no truths to index'); return 0 }
+  if (files.length === 0 && !isDir(m.truths)) return null
   const recs = records(m.truths, files)
 
   // Material stage/status come from the ORDINARY frontmatter cache (first key wins) — the asymmetry
@@ -158,7 +154,26 @@ export function cmdReindex (m, out, errln, argv) {
     tree.push(body)
   }
 
-  const text = ls => ls.map(l => `${l}\n`).join('')
+  return { files, recs, idx, tree }
+}
+const viewText = ls => ls.map(l => `${l}\n`).join('')
+export function reindexBytes (m) {
+  const g = regenerate(m)
+  return g === null ? null : { index: textBuf(viewText(g.idx)), tree: textBuf(viewText(g.tree)) }
+}
+
+export function cmdReindex (m, out, errln, argv) {
+  // A typo used to be silently ignored — `reindex --chek` meant "read-only check" to the user and
+  // "rewrite both index files" to the tool. A write command must not guess.
+  const a1 = argv[0] ?? ''
+  if (a1 !== '' && a1 !== '--check') { errln('usage: weavedoc reindex [--check]'); return 2 }
+  if ((argv[1] ?? '') !== '') { errln('usage: weavedoc reindex [--check]'); return 2 }
+  const check = a1 === '--check'
+
+  const g = regenerate(m)
+  if (g === null) { out('no truths to index'); return 0 }
+  const { files, recs, idx, tree } = g
+  const text = viewText
   if (check) {
     let rc = 0
     // A truth file with no frontmatter emits no record, so it is missing from BOTH the regenerated

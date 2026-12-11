@@ -21,7 +21,7 @@ Apply review findings and re-review until the document converges. The review ⇄
 
 > **Decisions: one at a time, in words, with a way out.** When pending items wait on the user's ruling — a conflict, a fill-or-accept, a Human-queue entry — run **the decision loop** (`.weavedoc/FORMATS.md`, "The decision loop"): one item per ask with a progress marker (`3/7`), the item rendered in words (what the claim says, each side and its source) with ids last as the reference, options that say what would happen, **your recommended option marked `(추천)`** with a one-line why, and **always a free-form answer** — never a forced closed pick, never the whole docket rendered as one ask ("t243부터 결정해주세요" is the measured failure). **The question tool's question carries all of it, laid out by part** — the issue in bold first, each side and its quote under its own label, the options as a list, the `(추천)` last — never one paragraph, and never only in the text before the call, which may never reach the user. Apply each ruling as it lands; stopping mid-docket is normal, and the open stores are what let "계속" resume at the first unruled item.
 
-> **Thin context.** Read only the review findings + the draft sections they point to + the cited truths. Don't reload the full truth set.
+> **Thin context.** Read only the review findings + the draft sections they point to + the cited facts (`list --json --tags …` / `search --json …` for their current claims and states; `truth content <tNNN>` for an adopted full_text artifact the draft quotes). Don't reload the full fact set, and never fix a sentence from an evidence quote or a source line.
 
 > **Write-scope.** This skill writes to `documents/<doc-id>/draft.md`, `review.md` (adjudications), `final.md`, and `questions.md` (the ask loop) — plus, only at the consecration moment in step 9: `status: done` on this document's `plan.md`, `status: used` on the materials that contributed, and the refreshed status column of `catalog.md` (it is generated, and nothing else regenerates it at that step). It does **not** otherwise modify `truths/` or `materials/` — if a fidelity violation reveals a **truth extraction error** (the truth itself is wrong, not just the draft's use of it), **stop and route to `weavedoc map`** to fix the truth. Don't patch the draft to work around a bad truth.
 
@@ -38,22 +38,23 @@ Read `authority` from `.weavedoc/config.yaml`: `strict` | `standard` | `delegate
 *Document management.* `strict` — a consecrated document is **not edited**: a change is a new version, and a `stale` document is re-verified in full and re-signed by the user. `standard` — `stale` → the machine re-checks and updates, and the user confirms the delta. `delegated` — the machine edits freely; only deletion is the user's. At every level the Human-queue go-ahead before consecration stands unchanged: that gate exists because consecrating over an unread queue *is* the semantic judgement the queue intercepts, and no level makes that judgement the machine's.
 
 ## Prerequisite gate
+- The mine is **schema 4** (`version: 4`; `version` lists `current-truth`). On a schema-3 mine, offer `weavedoc migrate v4 --check` and stop.
 - `documents/<doc-id>/review.md` must exist. If not → `weavedoc review`.
 - **Stop** if no review exists.
 
 ## Steps
 
-1. **Fidelity first — all of them.** Every entry in `review.md` `# Fidelity violations` MUST be resolved (fix the draft, or add/cite a material that grounds the claim; a **conflict** violation resolves only through the truth file's `resolution` field — user picks A|B / supplies the real value / authorizes attribution — the writer never just picks a side). This is not subject to `strength` — a fidelity violation always blocks. Then fix advisory `# Findings` at or above the `config.review.strength` gate (1 = critical, 2 = + should-fix, 3 = + nice-to-have); lower-severity advisory fixes are applied but non-blocking.
+1. **Fidelity first — all of them.** Every entry in `review.md` `# Fidelity violations` MUST be resolved (fix the draft, or add/cite a material that grounds the claim; a **conflict** violation resolves only through the user's ruling, applied by `weavedoc-map` as one truth apply change (keep, adopt, same fact, scoped, replaced, record, bind, reject — map step 5) — the writer never just picks a side; a `missing-required` violation resolves by citing the required fact, and a required fact that is no longer eligible goes back to plan or map, never written around). This is not subject to `strength` — a fidelity violation always blocks. Then fix advisory `# Findings` at or above the `config.review.strength` gate (1 = critical, 2 = + should-fix, 3 = + nice-to-have); lower-severity advisory fixes are applied but non-blocking.
 
 2. **Fix only what the review found.** Don't refactor beyond the findings; that enlarges the next diff to re-review. If a finding reveals a deeper structural problem in the plan, stop and discuss with the user — don't silently restructure.
 
-3. **If the truth is wrong, stop.** If a fidelity violation is caused by **an incorrect truth** (the extraction was wrong, not the draft's citation of it), this skill cannot fix it. Route to `weavedoc map` to correct the truth, then re-write and re-review the affected section. Don't patch the draft to say something different from the truth — that breaks the citation chain.
+3. **If the fact is wrong, stop.** If a fidelity violation is caused by **an incorrect fact** (the extraction was wrong, not the draft's citation of it), this skill cannot fix it. Route to `weavedoc map` to correct the fact (On-demand correction), then re-write and re-review the affected section. Don't patch the draft to say something different from the truth — that breaks the citation chain.
 
 4. **Gaps still ask.** If a fix needs a fact the materials don't have, ask (same ask loop; the answer becomes a `user-answer` material and is cited). Never invent.
 
 5. **Record decisions.** Write what was fixed / dropped / accepted into `review.md` `adjudications`, so the next round doesn't re-raise them.
 
-6. **Update `cited_truths`.** After applying fixes, re-scan the draft for `<!-- t:<id> -->` markers and update `plan.md` frontmatter `cited_truths` (citations may have changed during fixes).
+6. **Update `cited_truths`.** After applying fixes, re-scan the draft for `<!-- t:<id> -->` markers and update `plan.md` frontmatter `cited_truths` (citations may have changed during fixes); every `required_truths` id must be among them before consecration (`PLAN-REQUIRED-UNCITED`).
 
 7. **Loop.** Re-run "review", then refine again. Continue review ⇄ refine until the fidelity gate is clean AND the advisory lane is closed — **converged** (no advisory findings at/above the `strength` gate for `config.review.repeat` clean rounds in a row) **or closed by the user's recorded ruling** (review's "The user may close the advisory lane": each remaining finding `accepted:` in `review.md` `adjudications` with the user's dated words — never inferred from silence) → ready to finish (step 9). The fidelity half is not waivable, by anyone, at any authority level.
 

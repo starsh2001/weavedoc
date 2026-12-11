@@ -12,6 +12,9 @@ import { splitLines, isFence, U } from './core.mjs'
 import { join, docIds } from './mine.mjs'
 import { clearFileCaches } from './read.mjs'
 import { requireInsideRoot, writeAtomicX } from './write.mjs'
+import { createHash } from 'node:crypto'
+import { isV4, openModel } from './truth-model.mjs'
+import { applyChange, cardFields } from './truth-apply.mjs'
 
 // The two operations a fault can land on, injectable the way consecrate's are (and for the same
 // reason: node:fs cannot be reached by a PATH shim, so the fault-injection driver is the only
@@ -122,6 +125,7 @@ export function cmdRetag (m, out, errln, argv, runReindex, runValidate, ops = re
   if (flag === '--dry') dry = true
   else if (flag !== '') return usage()
 
+  if (!dry && isV4(m)) return retagV4(m, out, oldTag, newTag, runReindex, ops.at ? { at: ops.at } : {})
   const O = U(oldTag); const N = U(newTag)
   let bak = null
   const baked = []
@@ -246,4 +250,59 @@ export function cmdRetag (m, out, errln, argv, runReindex, runValidate, ops = re
     errln(`retag: ${e.message}`)
     return rollbackAll('retag: a write FAILED mid-rename — every prior edit rolled back, indexes re-synced; the mine is as before.')
   }
+}
+
+// ---- schema 4: a tag rename is ONE truth apply --------------------------------------------------------
+// Every card carrying the tag is re-put with the same claim, meaning fields and evidence entries (kept
+// whole), the tag renamed (a merge dedupes); project.md's required_tags and each plan's scope_tags are
+// files of the same change. So the rename is atomic, resumable and recorded in each card's history —
+// no second write path. As on schema 3, a tag is part of the verified unit: a re-put card's
+// verification reads changed-after-verify until it is attested again.
+const readOr = p => { try { return readFileSync(p) } catch { return null } }
+// `hooks` is truth apply's fault-injection seam (hooks.at(step)), reached only through cmdRetag's ops
+// argument by a test harness; the CLI passes realOps, which has none.
+function retagV4 (m, out, oldTag, newTag, runReindex, hooks = {}) {
+  const model = openModel(m)
+  const ops = []; const refused = []
+  const rename = tags => [...new Set(tags.map(t => t === oldTag ? newTag : t))]
+  for (const id of model.truthIds()) {
+    const c = model.card(id)
+    if (!c.exists) continue
+    if (!c.tags.includes(oldTag)) continue
+    if (!c.evidence.ok || c.structure.length) { refused.push(`${id}: its card or evidence is not sound — repair it with truth apply first`); continue }
+    const fields = cardFields(c.buf)
+    ops.push({ op: 'put', truth: id, expect: c.unit, card: { ...fields, tags: rename(fields.tags) }, evidence: c.evidence.doc.evidence.map(e => ({ keep: e.id, role: e.role })) })
+  }
+  if (refused.length) { out(`retag '${oldTag}' → '${newTag}': refused — nothing written:`); for (const x of refused) out(`  ${x}`); return 2 }
+  const files = []
+  const relOf = f => (f.startsWith(`${m.root}/`) ? f.slice(m.root.length + 1) : f)
+  const doList = (f, key) => {
+    if (!isFileAt(f)) return
+    const text = readB(f)
+    const { hit, text: nt } = rewrite(text, key, U(oldTag), U(newTag))
+    if (!hit) return
+    let after = nt
+    const first = text.split('\n')[0] ?? ''
+    if (first.endsWith('\r')) { const parts = after.split('\n'); after = parts.map((l, i) => (i === parts.length - 1 && l === '' ? l : l.replace(/\r*$/, '\r'))).join('\n') }
+    files.push({ path: relOf(f), after: Buffer.from(after, 'latin1') })
+  }
+  doList(m.project, 'required_tags')
+  for (const d of docIds(m)) doList(join(m.documents, d, 'plan.md'), 'scope_tags')
+  if (!ops.length && !files.length) { out(`retag '${oldTag}' → '${newTag}': no card, required_tags or scope_tags carries '${oldTag}' — nothing written`); return 0 }
+  // The key names THIS rename of THIS state: every card's bytes (expect), every file's bytes before and
+  // after, and the change log's tip — so a rename that returns the mine to a state it held before
+  // (A→B→A→B, same day or not; a documents-only rename) is a new change with a new key, while the same
+  // rename computed again before anything else lands keeps its key (a refused or interrupted run).
+  const h = b => b === null ? null : createHash('sha256').update(b).digest('hex')
+  const tip = h(readOr(join(m.truths, 'history', 'changes.jsonl')))
+  const ident = { cards: ops.map(o => [o.truth, o.expect]), files: files.map(f => [f.path, h(readOr(join(m.root, f.path))), h(f.after)]), tip }
+  const key = `retag:${oldTag}→${newTag}:${createHash('sha256').update(JSON.stringify(ident)).digest('hex').slice(0, 12)}`
+  const r = applyChange(m, { key, reason: `retag '${oldTag}' → '${newTag}'`, ops }, { files }, hooks)
+  if (!r.ok) {
+    if (r.errors) { out(`retag: ${r.errors.length} problem(s) — nothing written:`); for (const e of r.errors) out(`  ${e}`); return 2 }
+    out(`retag: ${r.error}`); return 1
+  }
+  if (ops.length && runReindex() !== 0) out("  the index views could not be regenerated — run 'weavedoc reindex'")
+  out(`retag '${oldTag}' → '${newTag}': one truth apply ('${key}') — ${ops.length} card(s), ${files.length} plan/project file(s)${r.noop ? ' — already carried; nothing written' : ''}${ops.length ? ' · a re-put card reads changed-after-verify until attested again' : ''}`)
+  return 0
 }

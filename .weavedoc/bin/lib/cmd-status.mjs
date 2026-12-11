@@ -3,6 +3,8 @@
 // the skills' "Surface, don't point" rule (a run's closing message must carry every item waiting
 // on the user — the listing is pasted/rendered, never re-composed from memory).
 import { existsSync, statSync, readdirSync } from 'node:fs'
+import { loadEffects, verifyFileState } from './current-effect.mjs'
+import { propagationOwed } from './cmd-propagate.mjs'
 import { readFileSync } from 'node:fs'
 import { canonId, pipes } from './core.mjs'
 import { fmvB, loadSchema } from './read.mjs'
@@ -15,7 +17,9 @@ import { readQuestions } from './questions-ledger.mjs'
 import { mappingState } from './coverage-model.mjs'
 // The verify axis is READ here, never re-judged — see the `available` block's comment: these are
 // the same shared models `scope` reads, and this command makes a strictly weaker claim on them.
-import { ledgerIndex, ledgerRowsOf } from './verify.mjs'
+import { ledgerDeadState, ledgerIndex, ledgerRowsOf } from './verify.mjs'
+import { isV4 } from './truth-model.mjs'
+import { listCurrent, mineAuthority } from './current-truth.mjs'
 import { readVerifiedUnits, verifiedUnitsContract } from './verified-units.mjs'
 
 const isDir = p => { try { return statSync(p).isDirectory() } catch { return false } }
@@ -108,9 +112,19 @@ export function cmdStatus (m, out) {
   // verify.md's ABSENCE is legal — `verify` is an on-demand lane. But absence is not nothing:
   // without the file, cold-verification state and the Human-queue rule go unchecked, so it is said
   // here rather than left to silence.
-  if (!existsSync(join(m.truths, 'verify.md')) && truthFiles(m).length > 0) {
-    out("verification: none yet (no truths/verify.md) — truths exist but no cold verification has been recorded; run 'weavedoc verify' when you want one")
+  // A not-run file (a ruling recorded before any verify) is the same "none yet": it attests nothing.
+  const vfs = verifyFileState(m)
+  if (vfs.notRun && truthFiles(m).length > 0) {
+    out(vfs.exists
+      ? "verification: none yet (truths/verify.md is not-run — it holds rulings recorded before any verify, and attests nothing) — run 'weavedoc verify' when you want one"
+      : "verification: none yet (no truths/verify.md) — truths exist but no cold verification has been recorded; run 'weavedoc verify' when you want one")
   }
+  // A displacement whose fragment can no longer be found keeps its section out of answers; said
+  // here because nothing else surfaces it between validate runs.
+  const eff = loadEffects(m)
+  // A gather that stopped before map's propagation leaves documents unmarked; the record says so.
+  const po = docIds(m).length > 0 ? propagationOwed(m) : { owed: false }
+  if (eff.pending.length > 0) out(`displaced: ${eff.pending.length} pending — those sections answer nothing until 'weavedoc displace' rebinds or releases them ('weavedoc effects' lists them)`)
 
   // Decisions parked on the user. Counted here because a completeness line reporting only
   // "열린 갭 0 · 열린 질문 0" reads as "nothing is waiting on you" while the queue holds eleven.
@@ -178,6 +192,7 @@ export function cmdStatus (m, out) {
   // Only entries with a REASON appear. In this tool nearly every skill is always legal, so a block
   // that listed them all would be the check that reddens every project: true, and unread.
   const avail = []
+  if (po.owed) avail.push(['map', `propagation owed — ${po.recordAbsent ? 'no propagation record yet' : `${po.changes.length} material change(s) since the last propagation (${po.changes.slice(0, 6).join(' ')})`}; ${po.docs} document(s) would be marked stale ('weavedoc propagate --check')`])
 
   // gather — the inbox is a queue, so a file sitting in it is work not started.
   let ninbox = 0
@@ -196,6 +211,22 @@ export function cmdStatus (m, out) {
     avail.push(['map', "which materials are unmapped is unknown — truths/coverage.md cannot be read to its end; 'weavedoc validate' names the damage"])
   } else if (mapping.unmapped.length > 0) {
     avail.push(['map', `${mapping.unmapped.length} material(s) with no coverage record and no card: ${mapping.unmapped.slice(0, 6).join(' ')}${mapping.unmapped.length > 6 ? ' …' : ''}`])
+  }
+  if (isV4(m)) {
+    // Schema 4: material lines answer nothing; what answers is the current-truth set, judged by the one
+    // model at the mine's authority. Structure (cards exist), adoption (eligible now), verification and
+    // cleanup debt are four different numbers and are never folded into one.
+    const authority = mineAuthority(m)
+    const lv = listCurrent(m, { authority, pageSize: 1 })
+    if (!lv.ok) out(`current truths: unknown — ${lv.message}`)
+    else {
+      const s = lv.summary
+      out(`current truths (${authority}): ${s.eligible} of ${s.total} eligible now · pending ${s.pending} · review ${s.review} · unknown ${s.unknown} · inflight ${s.inflight} · blocked ${s.blocked} · uncurated ${s.uncurated}${s.unverified ? ` · unverified (strict) ${s.unverified}` : ''} — 'weavedoc list' is the full account`)
+      for (const w of lv.warnings) out(`  ${w.code}: ${w.message}`)
+    }
+    if (mapping.nFragments > 0) out(`answer basis: ${mapping.nFragments} material(s) declare answer_basis: fragments — on schema 4 a material's own lines answer nothing; ${mapping.answerable.length ? `${mapping.answerable.length} of them hold no card, which is cleanup debt (map)` : 'their facts answer only as cards'}`)
+  } else if (mapping.nFragments > 0) {
+    out(`answer basis: ${mapping.nFragments} of ${mapping.nLive} material(s) answer from their own fragments ('weavedoc search')${mapping.answerable.length ? ` — ${mapping.answerable.length} hold no cards, which is not owed work` : ''}${mapping.selected.length ? ` · ${mapping.selected.length} selected coverage record(s)` : ''}`)
   }
   if (mapping.carded.length > 0) {
     out(`coverage: ${mapping.carded.length} material(s) hold cards but no coverage record — a section or a '## legacy' ruling, not extraction; 'weavedoc census' lists them`)
@@ -218,7 +249,7 @@ export function cmdStatus (m, out) {
   // file that does not exist genuinely holds no records (readVerifiedUnits cannot tell the two
   // apart — readable:false for both — so absence is asked with existsSync, the one fact it owns).
   const lidx = ledgerIndex(join(m.truths, m.ledgerFile()))
-  const ledgerDead = lidx.state === 'unreadable' || lidx.headless > 0
+  const ledgerDead = ledgerDeadState(lidx) !== ''
   const vuPath = join(m.truths, 'verify.md')
   const vu = readVerifiedUnits(vuPath, verifiedUnitsContract(m.sch))
   const vuDead = existsSync(vuPath) && !vu.readable

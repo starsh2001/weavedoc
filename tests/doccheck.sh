@@ -674,9 +674,23 @@ else
     && say "the consumer pointer carries the mine block's markers — in a project that is also a mine, validate would compare it against claude-block.md and cry CLAUDE-BLOCK-STALE"
   grep -qF '{MINE}/.weavedoc/READ.md' "$cblk" \
     || say "the consumer pointer no longer sends its reader to the mine's READ.md — a pointer that points nowhere is the whole artifact gone"
-  grep -qF -- '--root "{MINE}" pull' "$cblk" \
+  grep -qF -- '--root "{MINE}" search' "$cblk" \
     || say "the consumer pointer's lookup lost --root — in a reading project that is a mine itself (or sits inside one), the runtime's walk from the working directory answers from that mine instead"
 fi
+
+# ISSUE-13: a plain (unquoted) `description:` carrying ": " is not YAML — strict readers (js-yaml in
+# Hammoc's palette) fail on the whole frontmatter and fall back to the folder name. Every shipped
+# skill's description stays a quoted scalar or free of ": ". VACUITY GUARD: the glob must find skills.
+nsk=0
+for f in "$REPO"/.claude/skills/*/SKILL.md "$REPO"/.agents/skills/*/SKILL.md; do
+  [ -f "$f" ] || continue
+  nsk=$((nsk + 1))
+  d=$(sed -n '2,10{/^description:/p}' "$f" | head -1 | sed 's/^description:[[:space:]]*//')
+  [ -n "$d" ] || { say "$f has no description: line in its frontmatter"; continue; }
+  case "$d" in \"*|\'*) continue ;; esac
+  case "$d" in *': '*) say "$f: the unquoted description carries ': ' — YAML reads it as a new key (ISSUE-13)" ;; esac
+done
+[ "$nsk" -ge 10 ] || say "found only $nsk SKILL.md file(s) — the skill glob is broken, not the frontmatter"
 
 [ "$fail" -eq 0 ] && echo "doccheck: docs and code agree"
 exit "$fail"

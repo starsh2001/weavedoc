@@ -83,6 +83,44 @@ Placeholder entries are held until real content materialises them. Template-only
 before the first real continuation remain instructions and are not folded into the displayed
 record. Once materialised, later detail belongs to the record normally.
 
+## 4b. Schema-4 truth state (not Markdown)
+
+Schema 4 adds machine-owned files that are **JSON, not Markdown**, so none of the lexical
+layers above reads them: `truths/evidence/<id>.json`, `truths/history/<id>.jsonl`,
+`truths/history/changes.jsonl` and `.weavedoc-state/currency-review.json` (plus the transient
+`truth-apply.inflight.json` and `migration-v4.json`). Their one parser is `truth-model.mjs`, with the
+`conflicts.json` discipline: a closed key vocabulary, and a file that fails any rule is unreadable
+**whole** — never partly understood. The grammar is FORMATS *Schema 4*.
+
+The inflight marker is a **plan**, not a note: every file the change writes with its whole before and
+after bytes. The writer and the read model call the same `parseInflight` (with the mine's configured
+paths), so a marker the writer would refuse to act on is exactly the marker the model reads as
+W=unknown — there is no second, looser reading of it.
+
+A card's own frontmatter structure (`cardStructure`) is likewise one check shared by the writer
+(before a card is planned) and the read model (S=broken); validate reports the same states through
+its truths pass with its established codes.
+
+What the model derives keeps its axes independent in the same way the ledger model does:
+
+| axis | states |
+|---|---|
+| V verification | `verified` / `carried` / `unverified` (+ reason, prior verdict) / `failed` / `unknown` |
+| S grounding | `ok` / `check` / `broken` / `retracted` (per evidence entry, then per card) |
+| C currentness | `settled` / `contested` / `review` / `unknown` |
+| W write | `clean` / `inflight` / `unknown` |
+
+An unreadable ledger is `unknown`, never the "empty" value of its axis: no conflicts, no pending
+review and no verification are each a claim the runtime may only make from a file it read whole.
+The model reads Markdown only where Markdown is the source of truth — a card's frontmatter, a
+material's frontmatter and body for the quote seal, and a material's headings (through
+`markdown-scan.mjs`, by the fragment cutter's heading rule) for an anchor or a correction's
+section. An anchor is the heading path of every line the quote spans (a re-wrapped quote: the range its
+whole whitespace-normalized text covers); a quote across a heading has none. It never cuts fragments. What it read — material frontmatters and the material and card lists
+included — is its snapshot, and `snapshotDrift` re-reads that and nothing else. The current-truth
+readers (`current-truth.mjs`: search protocol 2, list, truth content/evidence/history, pull, impact,
+effects) all judge through this one model and call `drift()` before they return.
+
 ## 5. Policy adapters
 
 | artifact | entry root | blank-line policy | invalid structure | section policy |
@@ -138,7 +176,7 @@ then unrouted; only the residue rule in `status` keeps them visible.
 
 ## 5b. Blockquotes and standalone comments (schema v3)
 
-Two more typed populations come from the scanner, for the quote seal that v3 adds. Both exist
+Two more typed populations come from the scanner, for the quote seal that v3 adds (a schema-4 card has no body — its quote lives in the evidence file and is checked against the material by text; this section is the record `migrate v4` reads a v3 card by). Both exist
 because the first consumer took lexical context from here and then decided *structure* with its own
 regexes, which leaked in six directions at once.
 

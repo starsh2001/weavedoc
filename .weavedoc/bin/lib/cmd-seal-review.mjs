@@ -10,7 +10,8 @@
 // strip the seal later and the review reads as legacy again, reopening the gate.
 import { statSync } from 'node:fs'
 import { bomFenceBytes, isFence, splitLines } from './core.mjs'
-import { join, contextDigest, docDraftPath, docFinalPath } from './mine.mjs'
+import { join, docDraftPath, docFinalPath } from './mine.mjs'
+import { contextDigestFor as contextDigest } from './truth-model.mjs'
 import { artifactDigest } from './verify.mjs'
 import { writeAtomic, readText, textBuf } from './write.mjs'
 

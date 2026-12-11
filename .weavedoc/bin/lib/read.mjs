@@ -103,9 +103,12 @@ export function hasFm (file) {
 
 // Parse a file's frontmatter ONCE into key -> value. First spelling of a key wins. Reading stops at
 // the closing fence, so a body line shaped like a key is body, not frontmatter.
-export function fmLoad (file) {
+export function fmLoad (file) { return fmParse(readOr(file)) }
+// The same rule over text already in hand — a reader that must see one state of a file parses the
+// bytes it read instead of opening the file again.
+export function fmParse (text) {
   const m = new Map()
-  const lines = splitLines(readOr(file))
+  const lines = splitLines(text)
   if (lines.length === 0) return m
   if (!isFence(lines[0])) return m
   for (let i = 1; i < lines.length; i++) {

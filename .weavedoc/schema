@@ -14,22 +14,39 @@
 # with `[`, so neither is touched. Escape: put any character outside the braces.
 fm.placeholder: ^[{][^{}]*[}]$
 material.fm.required: id|title|origin|role|topics|format|source_path|added|status|summary
-material.fm.optional: stage|corrects|url|retrieved_at|dated
+material.fm.optional: stage|corrects|url|retrieved_at|dated|answer_basis
 material.fm.enum.origin: file|user-answer|prior-doc|conversation|research
 material.fm.enum.status: collected|converted|verified|used|retracted
 material.fm.enum.stage: plan|applied
+# What a material may ANSWER with (RAG mine, P1). Absent = truths: the material answers only through
+# its cards — every material older than this field reads that way, because nothing records which of
+# its lines a past ruling already rejected. `fragments`: its own fragments may ground an answer,
+# subject to the current-effect reader (retracted · corrects · [displaced]). Written by gather when a
+# material is first converted; map never changes it (an extraction mode is not an answer right).
+material.fm.enum.answer_basis: fragments|truths
 material.fm.required_when.research: url|retrieved_at
 # Schema v3 (2026-08-13, approved plan §2.1): a truth card that exists IS canonical. The v2 fields
 # status/conflict_with/resolution/superseded are gone — state lives outside the card (open
 # disagreements in .weavedoc-state/conflicts.json, everything else in Git), and a card carrying a
 # v2 field is a structural error the frontmatter census reports, not a quietly-ignored extra.
+# Schema v4 (current-truth plan 2026-11-16 §9): the card is the CURRENT fact only — `claim` is its one
+# canonical sentence and the body is empty. The quote, its place, the material revision it was
+# bound at and every corroborating grounding live in truths/evidence/<id>.json (written by code);
+# the past lives in truths/history/<id>.jsonl. `location` and `corroborated_by` are v3-only keys —
+# a v4 card carrying either is TRUTH-V4-MOVED (the reader hardcodes that list, truth-model.mjs, the
+# same way the v2-field list is hardcoded in validate). `full_text: true` marks a card whose primary
+# quote IS the fact (a lyric, a clause): read explicitly as current content, never as a fallback.
+# DESCRIPTIVE per the header rule: the optional list documents keys a writer may add.
 truth.fm.required: id|claim|source|tags
-truth.fm.optional: location|provenance|derived_from|assumptions|as_of|corroborated_by
+truth.fm.optional: location|provenance|derived_from|assumptions|as_of|corroborated_by|full_text
 truth.fm.enum.provenance: stated|adopted|derived
 questions.enum.status: open|proposed|answered
 verify.fm.required: status|round|verified_at
 verify.fm.optional: consecutive_passes
-verify.fm.enum.status: passed|failed|escalated|stale|in-progress
+# not-run: the file exists only because a ruling's current effect had to be recorded before any
+# verify ran (weavedoc displace). It requires round 0 and an empty verified_at, grants no
+# verification, and the first verify opens it as round 1 keeping every section's lines.
+verify.fm.enum.status: passed|failed|escalated|stale|in-progress|not-run
 # RECOGNITION, NOT ROLE — and the header's "wire it or say here that it is descriptive" rule applies
 # to the half as much as to the whole. These four (`verify.sections`, `review.sections`,
 # `humanqueue.enum.*`, `questions.enum.status`) are read to decide which words a reader RECOGNISES.
@@ -53,10 +70,18 @@ verify.units.verified: verified
 humanqueue.enum.state: open|ruled
 humanqueue.enum.ownership: user-only|recommended|machine
 coverage.section.optional: legacy
+# A `## mNNN` section's extraction mode, one `- mode: <word>` line inside the section (the heading
+# grammar is untouched — a title may follow the id). Absent = full: every section written before this
+# key is a full extraction. `selected` = map extracted only the facts it was asked for; it never
+# counts as full extraction and never changes the material's answer_basis. Written only by map.
+coverage.mode.enum: full|selected
 changelog.line.kinds: added|superseded|edited|removed|confirmed
 project.fm.optional: required_tags|tone|gap_density
 plan.fm.required: doc_id|doc_type|tone|status
-plan.fm.optional: authority|continues|cited_truths|scope_tags|audience|publication_labels
+# `required_truths` (schema v4): the truths a plan names as MUST-include. Read by validate's document
+# gate (each must exist and be eligible at the document's authority; a consecrated final must cite
+# each) and by contextDigest (cited ∪ required). Absent = none named.
+plan.fm.optional: authority|continues|cited_truths|scope_tags|audience|publication_labels|stale_reason|required_truths
 plan.fm.enum.status: planned|drafting|reviewing|done|stale
 # `audience: external` requires publication_labels (WD-CFG-001): an external document ships with
 # its labels or not at all.
@@ -105,6 +130,12 @@ verify.ledger.verdicts: verified|failed
 # t-id rows accept `-` too: the truths lane was always the right lane, so 0.3.1 rows stay valid.
 verify.ledger.origin.material: v1-material-frontmatter
 verify.ledger.origin.truths: v1-truths-ledger
+# Schema v4 carry token: the `standard` column of a row the v3→v4 migration wrote for a unit whose
+# last v3 row bound the exact pre-migration bytes, spelled `<token>:<first 12 hex of the old digest>`.
+# It carries the claim↔quote verdict ONLY (verified stays `carried`, failed stays failed) — never a
+# source-context or currentness judgment, which the v4 axes compute on their own. Read by
+# truth-model.mjs (V axis: `carried`) and scope (the carried count).
+verify.ledger.origin.carry: v4-carry
 # Machine-owned INTAKE ledger — the same device as the verification sidecar above, applied to the
 # lane it was never applied to: how a material ENTERED the mine. Append-only TSV in materials/:
 # id<TAB>sha256<TAB>declaration<TAB>sources<TAB>note<TAB>date, LAST row per id wins. The digest is a
@@ -124,13 +155,14 @@ intake.ledger.declarations: declared|anchored|no-source
 # The token the retired migrator wrote into a backfilled row's `note` column — the intake twin of
 # verify.ledger.origin.*: it records that the row was minted by migration, not by a declaration.
 intake.ledger.origin.backfill: pre-intake-ledger
-# Artifact schema version this runtime reads and writes (WD-MIG-002). A project declares its own
-# in project.md AND config.yaml `version:` — two records of one fact, checked for agreement. A
-# project NEWER than this is fail-closed (guessing at a future format is how corruption ships).
-# OLDER is fail-closed too — this runtime is v3-only and carries no migrator (retired 0.6.15; the
-# one known mine migrated once): a v2 mine is refused toward the pinned bridge runtime v0.6.14
-# (commit ccdd8f8), a v1 mine toward the v0.5.21 bridge (commit a1c3687) for v1→v2 first.
-schema.version: 3
+# Artifact schema version this runtime reads and writes (WD-MIG-002) — DESCRIPTIVE: the runtime's own
+# constant (bin/lib/mine.mjs RUNTIME_SCHEMA) decides, and editing this line neither raises nor lowers
+# what the code reads (Codex P4 review R2). A project declares its own in project.md AND config.yaml
+# `version:` — two records of one fact, a canonical integer, checked for agreement. NEWER is
+# fail-closed (guessing at a future format is how corruption ships); a v3 mine is refused toward this
+# runtime's `migrate v4`; a v2 mine toward the pinned bridge runtime v0.6.14 (commit ccdd8f8), a v1
+# mine toward the v0.5.21 bridge (commit a1c3687) for v1→v2 first.
+schema.version: 4
 # Config contract (WD-CFG-001) — every knob has a type/range; verify/review are section-aware
 # (a flat first-match reader can never see review.strength behind verify.strength). Unknown
 # top-level keys are a NAMED WARNING, never a failure: extension vs typo is not machine-decidable.

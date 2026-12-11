@@ -7,7 +7,8 @@
 // invisible. Traps cannot run on a hard kill; the artifact is the detector.
 import { existsSync, statSync, writeFileSync, renameSync, rmSync, cpSync, copyFileSync } from 'node:fs'
 import { U, M } from './core.mjs'
-import { join, docDraftPath, docFinalPath, contextDigest, fm } from './mine.mjs'
+import { join, docDraftPath, docFinalPath, fm } from './mine.mjs'
+import { contextDigestFor as contextDigest } from './truth-model.mjs'
 import { artifactDigest } from './verify.mjs'
 import { readReview } from './review-model.mjs'
 import { clearFileCaches, fmvB, loadSchema } from './read.mjs'

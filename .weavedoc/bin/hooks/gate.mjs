@@ -25,6 +25,10 @@ import { fileURLToPath } from 'node:url'
 // re-scanning the config here is what keeps the gate and validate from resolving one mine's
 // materials folder to two different places.
 import { cfgPath } from '../lib/read.mjs'
+// …and the runtime's ONE reader for the mine's schema (project.md `version`, the value every command
+// judges schema 4 by) — never a pattern over the config, which the runtime does not read for this.
+import { openMine } from '../lib/mine.mjs'
+import { isV4 } from '../lib/truth-model.mjs'
 
 const TTL_MS = 24 * 60 * 60 * 1000
 
@@ -174,6 +178,16 @@ try {
     if (hit === undefined) continue
 
     const [prefix, owners] = hit
+    // SCHEMA 4: a card, its evidence and its history are written by `weavedoc truth apply` alone — one
+    // planned change, inflight-protected, recorded in the history. A hand edit there would bypass the
+    // plan, the history and the unit digest, so no skill's lease covers it (map and verify run the CLI).
+    const tdir = canonTarget(cfgPath(cfgFile, 'truths', 'truths', root))
+    if (prefix === tdir && (() => { try { return isV4(openMine(join(dirname(fileURLToPath(import.meta.url)), '..'), root)) } catch { return false } })()) {
+      const inT = relative(tdir, target).split('\\').join('/')
+      if (/^t[0-9]+\.md$/.test(inT) || /^(evidence|history)\//.test(inT)) {
+        deny(`${rel} is a schema-4 current fact (a card, its evidence or its history) — it is written only through 'node .weavedoc/bin/weavedoc.mjs truth apply <change.json>' (one planned change, recorded in the history), never by hand. weavedoc-map and weavedoc-verify carry the change-file shape.`)
+      }
+    }
     if (owners === null) {
       deny(prefix === '.weavedoc-state/'
         ? `${rel} is machine-owned mine state and no skill writes it by hand — the CLI is what keeps these ledgers well-formed. Use 'node .weavedoc/bin/weavedoc.mjs conflict add|remove …' or 'alloc …' instead.`

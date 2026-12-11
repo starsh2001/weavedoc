@@ -99,6 +99,11 @@ const SOH = '\u0001'
 
 export function validateTruths (m, ctx, truthPaths, matIds) {
   const { prob, sch, mroot } = ctx
+  // Schema 4: the card is the current fact only. Its body must be EMPTY (the quote lives in the
+  // evidence file, sealed by the truth model), so the body seal below does not run and a body that
+  // is present is the error. The evidence pass in cmd-validate does the sealing.
+  const v4 = ctx.v4 === true
+  const bodyPresent = new Set()
 
   // ---- inputs the pass is handed, all computed OUTSIDE it -----------------------------------
   // These describe the MINE, and the checks needing them must still run when the truths are gone —
@@ -234,6 +239,13 @@ export function validateTruths (m, ctx, truthPaths, matIds) {
       const nonblank = /[^ \t\v\f\r]/.test(line)
       if (started || nonblank) { started = true; bblk.set(tid, (bblk.get(tid) ?? '') + lineB + '\n') }
       if (!nonblank) continue
+      if (v4) {
+        if (!bodyPresent.has(tid)) {
+          bodyPresent.add(tid)
+          prob('TRUTH-BODY-PRESENT', M`${relf}  carries a body — a schema-4 card is the current fact alone; its quote lives in truths/evidence/${tid}.json, and a second copy here would drift from the one that is sealed`)
+        }
+        continue
+      }
       nbody.set(tid, (nbody.get(tid) ?? 0) + 1)
       const bl = line.replace(new RegExp(`^${W}+`), '').replace(new RegExp(`${W}+$`), '')
       // A TOKEN count, not a length: awk's length() counts characters under UTF-8 and bytes under C,
@@ -277,6 +289,11 @@ export function validateTruths (m, ctx, truthPaths, matIds) {
     for (const dead of ['status', 'conflict_with', 'resolution', 'superseded'].sort(bytewise)) {
       if (kcount.has(`${relf}${SUBSEP}${dead}`)) {
         prob('TRUTH-V2-FIELD', M`${relf}  frontmatter ${q(dead)} is a schema-2 field — a v3 card that exists is canonical, so card-borne state is gone (open disagreements: .weavedoc-state/conflicts.json; the past: Git). Remove the line; if this whole mine is still v2, migrate it with the pinned bridge runtime v0.6.14 (commit ccdd8f8) instead of editing cards by hand`)
+      }
+    }
+    if (v4) {
+      for (const moved of ['corroborated_by', 'location']) {
+        if (kcount.has(`${relf}${SUBSEP}${moved}`)) prob('TRUTH-V4-MOVED', M`${relf}  frontmatter ${q(moved)} is a schema-3 key — in schema 4 every grounding (its place, every corroborating material) lives in truths/evidence/${tid}.json, so the card would carry its grounding twice`)
       }
     }
     if (t.hassource && t.tsrc !== '' && !mat.has(t.tsrc)) prob('TRUTH-SOURCE-DANGLING', M`${relf}  source ${q(t.tsrc)} → no material folder`)
@@ -341,7 +358,7 @@ export function validateTruths (m, ctx, truthPaths, matIds) {
   // source, no checkable body line, unclosed frontmatter — all a tick) visible. A body with no
   // non-blank line is unchecked, not clean. No tombstone exemption in v3 — every card is canonical.
   for (const bt of sortedKeys(allfile)) {
-    if ((nbody.get(bt) ?? 0) === 0) {
+    if (!v4 && (nbody.get(bt) ?? 0) === 0) {
       prob('TRUTH-BODY-EMPTY', M`${allfile.get(bt)}  body is empty — the verbatim quote is what the seal checks, so a truth with no body line is unchecked rather than checked-and-clean`)
     }
   }

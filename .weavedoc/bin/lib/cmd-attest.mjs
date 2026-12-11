@@ -4,7 +4,7 @@
 // All-or-nothing: every id resolves, exists and is not a retracted material BEFORE one byte is
 // written — a partially applied attest would record coverage for units nobody checked. (Every v3
 // truth card that exists is attestable; the material lifecycle is the one surviving status axis.)
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 
 // The append, injectable (the consecrate/retag precedent, and the retired migrator's): node:fs cannot be reached by a
 // PATH shim, so the fault-injection driver is the only caller that ever passes anything else.
@@ -21,6 +21,7 @@ import { clearFileCaches } from './read.mjs'
 import { join, fm, tfileFor, unitDigest } from './mine.mjs'
 import { today, writeAtomic, textBuf, U, appendLedgerRows, realAppendOps } from './write.mjs'
 import { insertMirrorRow, readVerifiedUnits, verifiedUnitsContract } from './verified-units.mjs'
+import { evidencePath, isV4, parseEvidence, truthUnitDigest } from './truth-model.mjs'
 
 // `-f` and `-d`, not "exists". The distinction is not pedantry here: readFileSync on a directory
 // THROWS, so an `existsSync` gate would turn a mine where `verify.md` is a folder from bash's quiet
@@ -29,7 +30,7 @@ const isFile = p => { try { return statSync(p).isFile() } catch { return false }
 const isDir = p => { try { return statSync(p).isDirectory() } catch { return false } }
 const exists = p => { try { statSync(p); return true } catch { return false } }
 
-const LEDGER_HEADER =
+export const LEDGER_HEADER =
   '# machine-owned verification ledger — append-only; LAST row per id wins. Written by `weavedoc attest`.\n' +
   '# id\tsha256\tverdict\tround\tstandard\tdate\n'
 
@@ -88,6 +89,8 @@ export function cmdAttest (m, out, argv, ops = realOps) {
   // The caches go with it: whatever this process read before the wait is not evidence about now.
   clearFileCaches()
   const day = today()
+  const v4 = isV4(m)
+  const readOrNull = p => { try { return readFileSync(p) } catch { return null } }
   const rows = []
   const names = []
   for (const id of ids) {
@@ -102,10 +105,30 @@ export function cmdAttest (m, out, argv, ops = realOps) {
       }
     } else {
       const tf = tfileFor(m, cid)
-      if (tf === null) { out(`attest: no truth file for '${id}' (${cid}) — nothing written`); return 2 }
+      if (tf === null) {
+        // Schema 4: a card a judgment or a correction deleted keeps its history — say so, so the close
+        // drops it from its list instead of guessing (Codex P3 review R10). Still refused whole.
+        const hb = v4 ? readOrNull(join(m.truths, 'history', `${cid}.jsonl`)) : null
+        const by = hb === null ? null : (hb.toString('utf8').trim().split('\n').map(l => { try { return JSON.parse(l).replaced_by ?? null } catch { return null } }).filter(Boolean).pop() ?? null)
+        out(hb !== null
+          ? `attest: ${cid} was deleted${by ? ` (replaced by ${by})` : ''} — its history is truths/history/${cid}.jsonl; a deleted card is never attested: attest the cards that exist now — nothing written`
+          : `attest: no truth file for '${id}' (${cid}) — nothing written`)
+        return 2
+      }
       // No truth-side refusal in v3: a card that exists is canonical and owes verification.
+      // Schema 4: a `verified` row says the claim was read against its quote, and the quote lives in
+      // the evidence file. With that file missing or unreadable there was no quote to read, so the
+      // row would certify a check that cannot have happened. `failed` stays recordable.
+      if (v4 && verdict === 'verified') {
+        const eb = readOrNull(evidencePath(m, cid))
+        const ev = eb === null ? null : parseEvidence(eb.toString('utf8'), cid)
+        if (ev === null || !ev.ok) {
+          out(`attest: ${cid} has ${ev === null ? 'no evidence file' : 'an evidence file that does not parse'} (truths/evidence/${cid}.json) — a schema-4 verification reads the claim against that quote; nothing written`)
+          return 2
+        }
+      }
     }
-    const dg = unitDigest(m, cid)
+    const dg = cid.startsWith('t') ? truthUnitDigest(m, cid) : unitDigest(m, cid)
     if (dg === null) { out(`attest: cannot digest '${id}' (${cid}) — nothing written`); return 2 }
     rows.push(`${cid}\t${dg}\t${verdict}\t${round}\t${standard}\t${day}\n`)
     names.push(cid)

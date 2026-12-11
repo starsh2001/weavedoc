@@ -2,7 +2,7 @@
 // WeaveDoc runtime — the deterministic checker under the AI fidelity gate.
 //
 //   validate          format + truth coherence (exit non-zero on any problem)
-//   pull <term>       protocol-correct mine lookup for consumers outside the pipeline (see READ.md)
+//   pull <term>       protocol-correct mine lookup for consumers outside the pipeline (see READ.md); schema 4: current facts via the one model
 //   impact <mID>      blast radius: which materials CORRECT it, which truths came out of it, which documents cite them
 //   status [--open]   each document's status + the next step (--open: every item waiting on the user, one line each)
 //   scope             what a verify round still owes — unverified materials + truths, computed
@@ -10,12 +10,22 @@
 //                     else one file per read in <dir> (outside the mine) — every scope card meets
 //                     every card outside its group once; named ids join the scope
 //   adjudicate <verdicts.jsonl> [--findings <file>]   apply verify's judge verdicts: ## Adjudications
+//   displace <rulings.jsonl>   a user ruling's current effect on a material's own span: [displaced]/[released]
+//   effects [--json]   read-only: what displacements, corrections and retractions put out of force now
+//   propagate [--check] [--json] [--exempt <doc>:<mNNN>]   mark documents stale for material changes since the last run (map's propagation-only action)
+//   search [--json] [--k <n>] [--lex-only] [--authority <a>] <query…> | --sources <query…> | --prepare   protocol 2 — current facts only (schema 4); --sources is the audit search of evidence quotes and material lines
+//   list [--json] [--tags <a,b>] [--authority <a>] [--page-size <n>] [--cursor <c>]   schema 4: the whole range judged, then paged — per-tag eligible/pending/review/unknown/uncurated, required tags, a snapshot-bound cursor
 //                     lines, ledger entries for asks, the card work left to map — all or nothing
 //   intake [--no-source] <material-id> <note>   declare how a material entered: digest-bound intake row
 //   attest <verdict> <round> <standard> <id...>   record a verification: digest-bound sidecar row
 //   seal-review <doc-id> [draft|final]   pin the clean review to the reviewed bytes + context
 //   consecrate <doc-id>   stage candidate → verify seals → ONE full validation → atomic promote
 //   conflict list|add <entry.json>|remove <cNNN>   the open-disagreement ledger (id granted by the allocator; resolution IS removal)
+//   truth apply <change.json> | truth resume | truth abort   schema 4: the one write path for current facts — cards, evidence, history, ledger effects, inflight-protected
+//   truth content|evidence|history <tNNN> [--json]   schema 4: an adopted full_text artifact's exact current bytes; the AUDIT reads of a fact's evidence and history
+//   truth corrections <mNNN> [--json]   schema 4: one correcting material and every fact it reaches — the per-correction review, a skeleton truth apply refuses until each fact is decided
+//   migrate v4 --check [--json] | --apply [--backup-to <dir>] | --rollback [--backup <dir>]   schema 3 → 4, structure only, backed up, resumable, reversible
+//   migrate v4 --worklist [--json]   read-only: the post-migration cleanup, each kind open or closed against the mine now
 //   alloc <conflict|material|truth>   grant the next id from the monotonic allocator (never max+1 scanning)
 //   gaps              mine census + declared-marker scan (non-blocking floor for the weavedoc-gaps skill)
 //   census            mine census only (truth files vs index, coverage records, unmapped materials)
@@ -105,25 +115,6 @@ function readOr (p, fallback = '') {
   try { return readFileSync(p, 'utf8') } catch { return fallback }
 }
 
-// ---- schema ----
-// sch_load's rules, kept exactly: skip blanks and comments, require a colon, the key is everything
-// before the FIRST colon and must be [a-zA-Z0-9._], the value is the remainder with leading
-// whitespace stripped (trailing is NOT stripped — the bash version does not either), first
-// spelling of a key wins.
-const SCH = new Map()
-for (const raw of readOr(SCHEMA).split('\n')) {
-  const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-  if (line === '' || line.startsWith('#')) continue
-  const i = line.indexOf(':')
-  if (i < 0) continue
-  const k = line.slice(0, i)
-  if (k === '' || /[^a-zA-Z0-9._]/.test(k)) continue
-  if (!SCH.has(k)) SCH.set(k, line.slice(i + 1).replace(/^[ \t]+/, ''))
-}
-// Same degrade rule as the bash runtime: an older project schema must fall back to the shipped
-// version, never to nothing.
-const schemaVer = () => SCH.get('schema.version') || '2'
-
 // ---- output helpers ----
 const out = s => process.stdout.write(s)
 // A Buffer is written as BYTES. Most output is ordinary text, but some lines are echoed straight out
@@ -141,11 +132,20 @@ const jsonEsc = s => s
 // ---- commands ----
 // What THIS runtime supports beyond the commands themselves, printed by `version` so an embedding
 // host can probe for a feature instead of comparing version numbers. A token is added when the
-// feature ships and never renamed: a host that keys on it would silently lose the feature.
+// feature ships and never renamed: a host that keys on it would silently lose the feature. A token
+// LEAVES when its feature does — then losing it is the point (0.12.0: `displaced` left with displace).
 //   root-override — `--root <dir>` / WEAVEDOC_ROOT name the mine (see the header)
-const CAPABILITIES = ['root-override']
+//   selected-map  — coverage `- mode: selected` (FORMATS)
+//   propagate     — `propagate` and .weavedoc-state/propagation.json (FORMATS "Truth → document propagation")
+//   search        — the `search` packet; its `protocol` field says which (2 since 0.12.0: current facts
+//                   only — FORMATS "Current-truth readers")
+//   current-truth — schema 4 readers: search protocol 2, `list`, `truth content|evidence|history`
+//                   (FORMATS "Current-truth readers"); a consumer of a schema-4 mine needs it
+const CAPABILITIES = ['root-override', 'search', 'selected-map', 'propagate', 'current-truth']
 
-function cmdVersion (json) {
+// `schema` is the RUNTIME's schema (lib/mine.mjs RUNTIME_SCHEMA, Codex P4 review R2) — what this code
+// reads and writes; the schema file's `schema.version` is a customisable field, never this answer.
+function cmdVersion (json, schema) {
   // VERSION is the SemVer release version. It is the ONE label: the git tag, the CHANGELOG section
   // heading, and the value an embedding installer shows a user all read this file. It moves every
   // bundle (patch bump), so there is no second stamp to keep in sync. The fingerprint below is
@@ -180,13 +180,13 @@ function cmdVersion (json) {
   if (json) {
     const ver = jsonEsc(body.replace(/\n+$/, ''))
     outln(`{"output_schema_version":1,"command":"version","version":"${ver}",` +
-          `"fingerprint":"${jsonEsc(fp.slice(0, 12))}","schema_version":${schemaVer()},` +
+          `"fingerprint":"${jsonEsc(fp.slice(0, 12))}","schema_version":${schema},` +
           `"capabilities":[${CAPABILITIES.map(c => `"${c}"`).join(',')}]}`)
     return 0
   }
   out(body)
   if (fp) outln(`fingerprint: ${fp.slice(0, 12)}  (bin+schema — compare this, not just the version)`)
-  outln(`schema: ${schemaVer()} (v3-only; a v2 mine migrates via the pinned v0.6.14 bridge, a v1 mine via the v0.5.21 bridge first)`)
+  outln(`schema: ${schema} (reads and writes schema 4 only; a v3 mine is moved by 'migrate v4' — --check, --apply, --rollback; a v2 mine reaches v3 via the pinned v0.6.14 bridge first, a v1 mine via the v0.5.21 bridge before that)`)
   outln(`capabilities: ${CAPABILITIES.join(' ')}`)
   return 0
 }
@@ -402,10 +402,11 @@ function cmdActivate (skill) {
 // Every command validates its FULL argument list (WD-CLI-001): an extra argument or an unknown flag
 // is a typo'd intention, and a tool that ignores it does something other than what was asked.
 const USAGE = 'weavedoc [--root <dir>] — validate | pull <term> | impact <material-id> | status [--open] | scope | ' +
-  'readset [--kb <n>] <dir> [<tNNN>...] | adjudicate <verdicts.jsonl> [--findings <file>] | ' +
+  'readset [--kb <n>] <dir> [<tNNN>...] | adjudicate <verdicts.jsonl> [--findings <file>] | displace <rulings.jsonl> | effects [--json] | search [--json] <query…> | list [--tags <a,b>] | propagate [--check] | ' +
   'intake [--no-source] <material-id> <note> | ' +
   'attest <verdict> <round> <standard> <id...> | seal-review <doc-id> [draft|final] | ' +
   'consecrate <doc-id> | conflict list|add|remove | ' +
+  'truth apply <change.json>|resume|abort | truth content|evidence|history <tNNN> | truth corrections <mNNN> | migrate v4 --check|--apply|--rollback|--worklist | ' +
   'alloc <ns> | gaps | census | reindex [--check] | retag <old> <new> [--dry] | version | lang | ' +
   'locale | interview [claude|codex] | activate <weavedoc-skill>'
 
@@ -442,8 +443,12 @@ const rest = argv.slice(1)
 // It is the machine's half of the contract only. An agent editing mine files directly, or a
 // second checkout of a shared drive, is outside any lock this CLI can take — FORMATS carries that.
 const MUTATES = {
+  truth: a => a[0] === 'apply' || a[0] === 'resume' || a[0] === 'abort',
+  migrate: a => a.includes('--apply') || a.includes('--rollback'),
   attest: () => true,
   adjudicate: () => true,
+  displace: () => true,
+  propagate: a => !a.includes('--check'),
   intake: () => true,
   alloc: () => true,
   conflict: a => a[0] === 'add' || a[0] === 'remove',
@@ -452,12 +457,58 @@ const MUTATES = {
   retag: a => !a.includes('--dry'),
   reindex: a => !a.includes('--check')
 }
+// SCHEMA-4 COMMANDS WITH NO SCHEMA-4 ROLE. search, list, pull, impact, effects and retag read and write
+// a v4 mine through the current-truth model (P3-A); a command listed here would read the v3 card shape
+// or answer from material fragments, so it refuses on a v4 mine by name. A v3 mine runs it unchanged.
+const V4_PENDING = {
+  // A displacement kept a rejected span from answering out of a fragments-basis material. On schema 4
+  // a material's own lines answer nothing, so there is no current effect to record; a ruling's loser
+  // goes to the card's history through truth apply instead.
+  displace: 'no phase — not used on schema 4 (a ruling is applied by truth apply; material lines answer nothing)'
+}
+const V4_PENDING_SUB = {}
+// A MIGRATION IN FLIGHT (`.weavedoc-state/migration-v4.json`) holds the whole mine: until migrate
+// finishes or rolls it back, the files are between two schemas and no ordinary command may read them
+// as either. validate still runs (it names the state, MIGRATION-INFLIGHT), and so do the commands
+// that read no mine.
+{
+  const FREE = new Set(['migrate', 'validate', 'version', 'lang', 'locale', 'interview', 'activate', ''])
+  if (!FREE.has(cmd)) {
+    const { openMine } = await import('./lib/mine.mjs')
+    const { MIGRATION_JOURNAL, readStateFile } = await import('./lib/truth-model.mjs')
+    let root = null
+    try { root = openMine(SCRIPT_DIR, GIVEN_ROOT).root } catch { root = null }
+    // ENOENT alone is absent — a journal that exists but cannot be read holds the mine the same way
+    if (root !== null && readStateFile(`${root}/${MIGRATION_JOURNAL}`).state !== 'absent') {
+      errln(`weavedoc ${cmd}: ${MIGRATION_JOURNAL} exists — a schema migration is unfinished. Finish it with 'weavedoc migrate v4 --apply' or undo it with 'weavedoc migrate v4 --rollback'; nothing read or written`)
+      process.exit(2)
+    }
+  }
+}
+{
+  const why = Object.prototype.hasOwnProperty.call(V4_PENDING, cmd) ? V4_PENDING[cmd]
+    : Object.prototype.hasOwnProperty.call(V4_PENDING_SUB, cmd) ? V4_PENDING_SUB[cmd](rest) : null
+  if (why) {
+    const { openMine } = await import('./lib/mine.mjs')
+    const { isV4 } = await import('./lib/truth-model.mjs')
+    if (isV4(openMine(SCRIPT_DIR, GIVEN_ROOT))) {
+      errln(why.startsWith('no phase') ? `weavedoc ${cmd}: not available on a schema-4 mine — ${why.replace(/^no phase — /, '')}. Nothing read or written` : `weavedoc ${cmd}: not available on a schema-4 mine in this development build — it still reads the v3 card shape; arrives in ${why}. Nothing read or written`)
+      process.exit(2)
+    }
+  }
+}
+
 let mineLockPath = null
 let releaseMine = () => {}
 if (Object.prototype.hasOwnProperty.call(MUTATES, cmd) && MUTATES[cmd](rest)) {
   const { openMine } = await import('./lib/mine.mjs')
   const { acquireMineLock, releaseMineLock } = await import('./lib/lock.mjs')
   const root = openMine(SCRIPT_DIR, GIVEN_ROOT).root
+  // R4: the state boundary before the first side effect (the lock); the writers judge it again for
+  // callers that reach them without this dispatcher
+  const { stateWriteFault } = await import('./lib/write.mjs')
+  const sf = stateWriteFault(root)
+  if (sf) { errln(`weavedoc ${cmd}: ${sf}. Nothing written`); process.exit(1) }
   mineLockPath = `${root}/.weavedoc/mine.lock`
   // The refusal names the path to delete when the lock is a leftover. Under a given root the
   // working directory is somewhere else (a worktree), where the relative spelling names a lock
@@ -568,6 +619,47 @@ switch (cmd) {
     const g = versionGate(mine, errln); if (g) { rc = g; break }
     rc = cmdAdjudicate(mine, outln, rest); break
   }
+  case 'displace': {
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { cmdDisplace } = await import('./lib/cmd-displace.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    rc = cmdDisplace(mine, outln, rest); break
+  }
+  case 'propagate': {
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { cmdPropagate } = await import('./lib/cmd-propagate.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    rc = cmdPropagate(mine, outln, rest); break
+  }
+  case 'search': {
+    // Read-only for the mine (its --prepare writes only the self-ignoring .weavedoc-cache/), so no lock.
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { cmdSearch } = await import('./lib/cmd-search.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    rc = cmdSearch(mine, outln, rest); break
+  }
+  case 'effects': {
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { cmdEffects } = await import('./lib/cmd-displace.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    const { isV4 } = await import('./lib/truth-model.mjs')
+    if (isV4(mine)) { const { effectsCurrent } = await import('./lib/current-truth.mjs'); rc = effectsCurrent(mine, outln, rest); break }
+    rc = cmdEffects(mine, outln, rest); break
+  }
+  case 'list': {
+    // Read-only: no lock. Schema 4 only — a v3 mine's list is its index.
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { isV4 } = await import('./lib/truth-model.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    if (!isV4(mine)) { errln('weavedoc list: schema 4 only — on a v3 mine the card list is truths/index.md'); rc = 2; break }
+    const { cmdList } = await import('./lib/current-truth.mjs')
+    rc = cmdList(mine, outln, rest); break
+  }
   case 'intake': {
     // attest's shape: the whole argv goes to the command, which judges it and prints its usage line
     // to STDOUT with exit 2 — a write command's refusals belong on the same stream as its receipts.
@@ -602,6 +694,8 @@ switch (cmd) {
     const { cmdPull } = await import('./lib/cmd-pull.mjs')
     const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
     const g = versionGate(mine, errln); if (g) { rc = g; break }
+    const { isV4 } = await import('./lib/truth-model.mjs')
+    if (isV4(mine)) { const { pullCurrent } = await import('./lib/current-truth.mjs'); rc = pullCurrent(mine, outln, rest[0]); break }
     rc = cmdPull(mine, outln, rest[0]); break
   }
   case 'status': {
@@ -638,6 +732,8 @@ switch (cmd) {
     const { cmdImpact } = await import('./lib/cmd-impact.mjs')
     const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
     const g = versionGate(mine, errln); if (g) { rc = g; break }
+    const { isV4 } = await import('./lib/truth-model.mjs')
+    if (isV4(mine)) { const { impactCurrent } = await import('./lib/current-truth.mjs'); rc = impactCurrent(mine, outln, rest[0]); break }
     rc = cmdImpact(mine, outln, rest[0]); break
   }
   case 'conflict': {
@@ -647,6 +743,21 @@ switch (cmd) {
     const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
     const g = versionGate(mine, errln); if (g) { rc = g; break }
     rc = cmdConflict(mine, outln, rest); break
+  }
+  case 'truth': {
+    // Schema 4's one write path for current facts. The command judges its own argv (attest's shape).
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { cmdTruth } = await import('./lib/truth-apply.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    rc = cmdTruth(mine, outln, rest, {}, out); break
+  }
+  case 'migrate': {
+    // Reads the SOURCE schema explicitly, so it takes no ordinary version gate: it is the one command
+    // that runs on a v3 mine to make it v4, and the one that finishes or rolls back a migration.
+    const { openMine } = await import('./lib/mine.mjs')
+    const { cmdMigrate } = await import('./lib/cmd-migrate.mjs')
+    rc = cmdMigrate(openMine(SCRIPT_DIR, GIVEN_ROOT), outln, rest); break
   }
   case 'alloc': {
     if (rest.length !== 1) usage2('weavedoc alloc <conflict|material|truth>')
@@ -661,7 +772,7 @@ switch (cmd) {
     let a = rest
     if (a[0] === '--json') { json = true; a = a.slice(1) }
     if (a.length !== 0) usage2('weavedoc version [--json]')
-    rc = cmdVersion(json); break
+    rc = cmdVersion(json, (await import('./lib/mine.mjs')).RUNTIME_SCHEMA); break
   }
   default:
     if (NOT_PORTED.has(cmd)) {

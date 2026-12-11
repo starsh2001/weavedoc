@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { canonId, listField } from './core.mjs'
 import { scanMarkdown } from './markdown-scan.mjs'
 import { fm, join, materialIds, truthFiles } from './mine.mjs'
+import { evidenceFiles, evidencePath, isV4, parseEvidence } from './truth-model.mjs'
 
 const readOrNull = file => { try { return readFileSync(file).toString('latin1') } catch { return null } }
 const visibleLine = line => line.context.startsWith('fence-') ? '' : line.live
@@ -59,6 +60,22 @@ export function parseCoverage (document) {
   }
 }
 
+// A material section's extraction mode — one `- mode: full|selected` line inside the section.
+// Absent = full (every section written before the key). Two mode lines, or an unknown word, are
+// `bad` and validate names them; the reading then falls back to full, the stronger claim map made.
+const MODE_LINE = /^[ 	]*-[ 	]*mode[ 	]*:[ 	]*(.*?)[ 	]*$/
+export function coverageModeOf (section) {
+  const found = []; const bad = []
+  for (const event of section.lines) {
+    const r = MODE_LINE.exec(event.text)
+    if (!r) continue
+    if (r[1] !== 'full' && r[1] !== 'selected') bad.push({ line: event.source.line, why: `mode '${r[1]}' is not full or selected` })
+    else found.push({ line: event.source.line, mode: r[1] })
+  }
+  if (found.length > 1) bad.push({ line: found[1].line, why: `carries ${found.length} mode lines` })
+  return { mode: found.length === 1 && bad.length === 0 ? found[0].mode : 'full', declared: found.length > 0, bad }
+}
+
 export function readCoverage (file) {
   const source = readOrNull(file)
   const document = scanMarkdown(source ?? '', { frontmatter: false })
@@ -73,6 +90,7 @@ export function readCoverage (file) {
 // census and status each once carried their own spelling of this; two spellings are two answers
 // on the same mine, so both now read this function.
 const mstatus = (m, id) => { const f = join(m.materials, id, 'converted.md'); return existsSync(f) ? fm(f, 'status') : '' }
+const basisOf = (m, id) => { const f = join(m.materials, id, 'converted.md'); return existsSync(f) && fm(f, 'answer_basis') === 'fragments' ? 'fragments' : 'truths' }
 
 export function mappingState (m) {
   // ONE POPULATION on both sides of the ratio: numerator and denominator both skip retracted
@@ -125,21 +143,56 @@ export function mappingState (m) {
   // extraction — re-mining it duplicates cards. `corroborated_by` cites too: map already read a
   // corroboration-only material, and re-running it only routes the same facts back to corroboration.
   const unknown = coverage !== null && (!coverage.readable || coverage.document.commentOpen || coverage.document.fenceOpen)
-  let unmapped = []; let carded = []
+  let unmapped = []; let carded = []; let answerable = []
   if (!unknown) {
     const pending = materialIds(m)
       .filter(id => existsSync(join(m.materials, id, 'converted.md')) && mstatus(m, id) !== 'retracted')
       .filter(id => !covered.has(id) && !exempt.has(id))
     const cited = new Set()
+    const v4 = isV4(m)
     if (pending.length > 0) {
       for (const f of truthFiles(m)) {
         const v = (fm(f, 'source') || '').trim()
         if (v !== '') cited.add(canonId(v) || v)
-        for (const c of listField(fm(f, 'corroborated_by') || '')) cited.add(canonId(c) || c)
+        if (!v4) for (const c of listField(fm(f, 'corroborated_by') || '')) cited.add(canonId(c) || c)
+      }
+      // Schema 4: every material an evidence file grounds on cites it — corroborating and legacy
+      // entries included (the v3 `corroborated_by` moved there). An unreadable evidence file names
+      // nothing, and validate names the file.
+      if (v4) {
+        // Only a CURRENT card's evidence cites: an evidence file whose card is gone (a partial write, a
+        // hand edit) grounds no fact, so it must not hide a material's debt (Codex P3 re-review R5) —
+        // and the files read are then exactly the cards' own, which the current-truth snapshot holds.
+        const live = new Set(truthFiles(m).map(f => f.slice(f.lastIndexOf('/') + 1).replace(/\.md$/, '')))
+        for (const n of evidenceFiles(m)) {
+          if (!/^t[0-9]+\.json$/.test(n)) continue
+          if (!live.has(n.replace(/\.json$/, ''))) continue
+          let ev = null
+          try { ev = parseEvidence(readFileSync(evidencePath(m, n.replace(/\.json$/, '')), 'utf8'), n.replace(/\.json$/, '')) } catch { ev = null }
+          if (ev && ev.ok) for (const e of ev.doc.evidence) cited.add(e.material)
+        }
       }
     }
-    unmapped = pending.filter(id => !cited.has(id))
+    // RAG mode (answer_basis: fragments): a material that answers from its own fragments owes no
+    // extraction — a card is made only for what a document or a correction needs (selected map).
+    // So it leaves the work list and is listed apart; a truths-basis material stays map's work.
+    // Schema 4 ends that answer right (plan §6.1): a material's own lines answer nothing, so an
+    // uncarded fragments-basis material is map's work like any other — listed, never hidden.
+    unmapped = pending.filter(id => !cited.has(id) && (v4 || basisOf(m, id) === 'truths'))
+    answerable = v4 ? [] : pending.filter(id => !cited.has(id) && basisOf(m, id) === 'fragments')
     carded = pending.filter(id => cited.has(id))
   }
-  return { coverage, nCov, nLegacy, nLegparsed, nLegbullets, unknown, unmapped, carded }
+  // The two axes the ratio above does not show: what each live material may answer with, and what
+  // kind of extraction each coverage record is (absent mode = full).
+  const live = materialIds(m).filter(id => existsSync(join(m.materials, id, 'converted.md')) && mstatus(m, id) !== 'retracted')
+  const nFragments = live.filter(id => basisOf(m, id) === 'fragments').length
+  const selected = []; const full = []
+  if (coverage !== null) {
+    for (const section of coverage.materialSections) {
+      const c = canonId(section.materialId) || section.materialId
+      if (!covered.has(c) || selected.includes(c) || full.includes(c)) continue
+      ;(coverageModeOf(section).mode === 'selected' ? selected : full).push(c)
+    }
+  }
+  return { coverage, nCov, nLegacy, nLegparsed, nLegbullets, unknown, unmapped, carded, answerable, nLive: live.length, nFragments, selected, full }
 }

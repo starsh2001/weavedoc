@@ -1,8 +1,9 @@
 // weavedoc readset [--kb <n>] <dir> [<tNNN>...] — what verify's reading pass (truths ②) reads. COMPUTED.
 //
 // Up to the bound (300 KB) the claim index is read WHOLE by one reader, and this command only says
-// so. Above it, it writes the reads: the run's scope (`scope`'s owed truths, plus any ids named after
-// <dir> — legacy-unbound cards re-covered by risk) in groups, the rest of the mine in chunks of similar
+// so. Above it, it writes the reads: the run's scope (`scope`'s owed truths, the cards of every pair
+// awaiting a re-judgment — schema 4's C axis, verified or not — plus any ids named after <dir> —
+// legacy-unbound cards re-covered by risk) in groups, the rest of the mine in chunks of similar
 // cards, one file per read, each within the bound — so that EVERY scope card meets EVERY card outside
 // its group in exactly one read, and the cards of one group meet in each of its reads. A whole-mine
 // scope (a first verify) is the same rule with the groups in id order: each group meets the groups
@@ -18,13 +19,19 @@
 // under the mine root would be read as part of it, and a leftover read from an earlier run would be
 // read as part of this one. Beside the reads goes groups.txt, one line of ids per scope group: verify
 // finishes a large run one group at a time and attests each as it lands, so a run that stops keeps
-// what it finished, and the next one resumes at the first group still owed.
+// what it finished, and the next one resumes at the first group still owed. With a pair awaiting a
+// re-judgment, currency.jsonl goes beside them (a whole read too): one finding per review, carrying the
+// review whole and its cards' evidence — the judge's input for it, so the judgment closes the review
+// and the next readset does not read it again.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { cmdReindex } from './cmd-reindex.mjs'
 import { canonId } from './core.mjs'
 import { cmdScope } from './cmd-scope.mjs'
 import { fwd, join } from './mine.mjs'
+import { createHash } from 'node:crypto'
+import { adjudicationLines, sectionMatcher } from './current-effect.mjs'
+import { CURRENCY_FILE, openModel, parseCurrencyReview } from './truth-model.mjs'
 
 const BOUND_KB = 300   // one reader's read — the size the whole-index measurement holds at
 const NEAREST = 12     // neighbours per card in the similarity graph
@@ -123,6 +130,82 @@ function pack (units, cap, cards) {
   return bins.filter(bin => bin.idx.length > 0).map(bin => bin.idx.sort((x, y) => x - y))
 }
 
+// Every file is written before anything is announced, and a failed write takes back the files it had
+// written: half a reading set must not look like one.
+function writeAll (dir, files, spelled, errln) {
+  const written = []
+  try {
+    mkdirSync(dir, { recursive: true })
+    for (const [p, b] of files) { writeFileSync(p, b); written.push(p) }
+  } catch (e) {
+    for (const p of written) { try { unlinkSync(p) } catch { /* already gone */ } }
+    errln(`readset: cannot write the reads to ${spelled} (${e.code ?? e.message}) — nothing is left there`)
+    return 2
+  }
+  return 0
+}
+
+// The pending re-judgments, whole, for the judge (Codex P3 review R8): each review as the ledger holds it
+// (id, old verdict, line_sha, the user's words), the old `## Adjudications` line it was (found by its
+// line_sha; null when no line has those bytes any more), each card's evidence — role, material,
+// location and the quote — and each material side with its file and the SPAN its location names (the
+// one section, resolved on that material's headings by the matcher corrections use; null with the
+// reason when it resolves to none or to several): what an `applies` or a quoted line is built from.
+// Nothing else of the mine: the judge reads this, never a source whole (Codex P3 re-review R8).
+const SPAN_MAX = 16 * 1024
+function spanOf (model, s) {
+  const mat = model.material(s.material)
+  if (!mat.exists || !mat.readable) return { span: null, span_state: 'the material cannot be read' }
+  const match = sectionMatcher(s.location)
+  if (!match) return { span: null, span_state: 'the location names no section' }
+  const { at, heads } = mat.heads()
+  const hits = new Set()
+  for (const path of heads) { const i = path.findIndex(n => n !== '' && match(n)); if (i >= 0) hits.add(path.slice(0, i + 1).join('\u0000')) }
+  const roots = [...hits].filter(k => ![...hits].some(o => o !== k && k.startsWith(o + '\u0000')))
+  if (roots.length !== 1) return { span: null, span_state: roots.length ? 'the location matches several sections' : 'no section of that name' }
+  const root = roots[0].split('\u0000')
+  const lines = []
+  mat.latin1.split('\n').forEach((l, i) => { const p = at[i + 1]; if (p && p.length >= root.length && root.every((n, j) => p[j] === n)) lines.push(Buffer.from(l.replace(/\r$/, ''), 'latin1').toString('utf8')) })
+  let span = lines.join('\n').trim()
+  const cut = Buffer.byteLength(span, 'utf8') > SPAN_MAX
+  if (cut) span = Buffer.from(span, 'utf8').subarray(0, SPAN_MAX).toString('utf8').replace(/\uFFFD$/, '')
+  return { span, span_state: cut ? `cut at ${SPAN_MAX} bytes` : 'section' }
+}
+function readReviews (m, ids) {
+  let cr
+  try { cr = parseCurrencyReview(readFileSync(join(m.root, CURRENCY_FILE), 'utf8')) } catch { return null }
+  if (!cr.ok) return null
+  const want = new Set(ids)
+  const got = cr.pending.filter(e => want.has(e.id))
+  if (got.length !== want.size) return null
+  const al = adjudicationLines(m)
+  const byLine = new Map(al.lines.map(l => [createHash('sha256').update(Buffer.from(l.text, 'utf8')).digest('hex'), l.text]))
+  const model = openModel(m)
+  const rel = p => (p.startsWith(`${m.root}/`) ? p.slice(m.root.length + 1) : p)
+  return got.map(e => {
+    const evidence = {}
+    for (const c of e.cards) {
+      const card = model.card(c)
+      evidence[c] = card.exists && card.evidence.ok
+        ? card.evidence.doc.evidence.map(x => 'legacy' in x ? { id: x.id, role: x.role, material: x.material, location: x.location ?? '', legacy: true } : { id: x.id, role: x.role, material: x.material, location: x.location ?? '', quote: x.quote })
+        : null
+    }
+    return { ...e, was: byLine.get(e.line_sha) ?? null, evidence, sides: (e.sides ?? []).map(s => ({ ...s, file: rel(join(m.materials, s.material, 'converted.md')), ...spanOf(model, s) })), claims: Object.fromEntries(e.cards.map(c => [c, model.card(c).exists ? model.card(c).claim : null])) }
+  })
+}
+function currencyLines (reviews, groupOf) {
+  return Buffer.from(reviews.map(e => JSON.stringify({
+    issue: `awaiting a re-judgment (${e.id}): the pre-v4 [${e.verdict}] ${[...e.cards, ...(e.sides ?? []).map(s => `${s.material} §${s.location}`)].join(' ↔ ')}${e.was ? ` — ${e.was.replace(/^- \[[a-z]+\] .*? — /, '')}` : ''}`,
+    kind: 'currency',
+    cards: e.cards,
+    group: groupOf(e),
+    review: { id: e.id, verdict: e.verdict, line_sha: e.line_sha, said: e.said, was: e.was },
+    claims: e.claims,
+    evidence: e.evidence,
+    ...(e.sides.length ? { sides: e.sides } : {})
+  })).join('\n') + '\n', 'utf8')
+}
+
 export function cmdReadset (m, out, errln, argv) {
   let a = argv
   let bound = BOUND_KB
@@ -153,8 +236,12 @@ export function cmdReadset (m, out, errln, argv) {
   // caller names: legacy-unbound cards a run re-covers by risk, which `scope` does not owe.
   const sj = []
   cmdScope(m, s => sj.push(String(s)), true)
-  let owed
-  try { owed = JSON.parse(sj.join('')).truths.owed } catch { errln('readset: scope --json did not parse — run `weavedoc scope` to see why'); return 1 }
+  let owed; let currency
+  try { const tj = JSON.parse(sj.join('')).truths; owed = tj.owed; currency = tj.currency ?? null } catch { errln('readset: scope --json did not parse — run `weavedoc scope` to see why'); return 1 }
+  // Schema 4: the pairs awaiting a re-judgment (scope's C axis) are read too, verified or not — and an
+  // unreadable ledger leaves them unknown, so nothing is read as if there were none.
+  if (currency && currency.state !== 'ok') { errln(`readset: ${CURRENCY_FILE} is ${currency.state} — which pairs await a re-judgment is unknown, not none; run 'weavedoc validate'`); return 1 }
+  const curCards = currency ? currency.cards.map(canon) : []
 
   const buf = readFileSync(idxPath)
   const cards = cardsOf(buf)
@@ -169,10 +256,17 @@ export function cmdReadset (m, out, errln, argv) {
   const named = a.slice(1).map(canon)
   const unknown = named.filter(id => !known.has(id))
   if (unknown.length > 0) { errln(`readset: ${unknown.join(' ')} — not in truths/index.md`); return 2 }
-  const inScope = new Set([...owed.map(canon), ...named])
+  const lostCur = curCards.filter(id => !known.has(id))
+  if (lostCur.length > 0) { errln(`readset: a pair awaiting a re-judgment names ${lostCur.join(' ')}, which truths/index.md has no line for — fix the card first`); return 1 }
+  const inScope = new Set([...owed.map(canon), ...named, ...curCards])
   const scope = cards.map((c, i) => i).filter(i => inScope.has(cards[i].id)).sort((x, y) => cards[x].num - cards[y].num)
-  if (scope.length === 0) { out('readset: nothing in scope — scope owes no truth, so there is nothing to read'); return 0 }
-  if (buf.length <= B) {
+  // The pending reviews are their own count, not the cards': a review naming material sides only has no
+  // card to read, and is still judged this run (Codex P3 re-review R8).
+  const reviews = currency && currency.reviews.length ? readReviews(m, currency.reviews) : []
+  if (reviews === null) { errln(`readset: ${CURRENCY_FILE} changed or cannot be read — run readset again`); return 1 }
+  if (scope.length === 0 && reviews.length === 0) { out('readset: nothing in scope — scope owes no truth and no pair awaits a re-judgment, so there is nothing to read'); return 0 }
+  const whole = buf.length <= B
+  if (whole && reviews.length === 0) {
     out(`readset: whole — truths/index.md is ${kb(buf.length)} (within ${bound} KB): one reader reads it whole · scope ${scope.length} card(s)`)
     return 0
   }
@@ -206,6 +300,22 @@ export function cmdReadset (m, out, errln, argv) {
       errln(`readset: ${a[0]} is not an empty directory — use a new one, so no read from an earlier run is taken for this one`)
       return 2
     }
+  }
+
+  if (scope.length === 0) {
+    // no card to read: no reading at all — the judge takes the reviews alone, with their spans
+    const w = writeAll(dir, [[join(dir, 'currency.jsonl'), currencyLines(reviews, () => 1)]], a[0], errln)
+    if (w !== 0) return w
+    out(`readset: judge only — no card to read · ${reviews.length} pair(s) awaiting a re-judgment name material sides only`)
+    out(`  ${dir}/currency.jsonl — the judge's whole input (each review with its sides' spans), one verdict per review; no reader runs`)
+    return 0
+  }
+  if (whole) {
+    const w = writeAll(dir, [[join(dir, 'currency.jsonl'), currencyLines(reviews, () => 1)]], a[0], errln)
+    if (w !== 0) return w
+    out(`readset: whole — truths/index.md is ${kb(buf.length)} (within ${bound} KB): one reader reads it whole · scope ${scope.length} card(s), ${curCards.length} of them in ${reviews.length} pair(s) awaiting a re-judgment`)
+    out(`  ${dir}/currency.jsonl — one finding per pair awaiting a re-judgment (the review whole and each card's evidence): the judge's input beside the reader's findings, one verdict per review`)
+    return 0
   }
 
   // Scope groups in id order, a third of a read each, so the rest of the read is the mine.
@@ -255,17 +365,16 @@ export function cmdReadset (m, out, errln, argv) {
   // reviewer and its attest for the group it is finishing, so no id list is copied by hand.
   const idsOf = g => g.map(i => cards[i].id).sort((x, y) => parseInt(x.slice(1), 10) - parseInt(y.slice(1), 10))
   const groupsTxt = Buffer.from(groups.map(g => idsOf(g).join(' ')).join('\n') + '\n', 'latin1')
-  const written = []
-  try {
-    mkdirSync(dir, { recursive: true })
-    texts.forEach((t, n) => { const p = join(dir, `read-${n + 1}.md`); writeFileSync(p, t); written.push(p) })
-    const gp = join(dir, 'groups.txt'); writeFileSync(gp, groupsTxt); written.push(gp)
-  } catch (e) {
-    for (const p of written) { try { unlinkSync(p) } catch { /* already gone */ } }
-    errln(`readset: cannot write the reads to ${a[0]} (${e.code ?? e.message}) — nothing is left there`)
-    return 2
-  }
-  out(`readset: ${reads.length} read(s) in ${dir} — truths/index.md is ${kb(buf.length)} (over ${bound} KB) · scope ${scope.length} card(s) in ${groups.length} group(s)`)
+  // a pair's finding goes with the first group holding one of its cards — that group's judge rules it
+  const groupOfId = new Map()
+  groups.forEach((g, k) => { for (const i of g) groupOfId.set(cards[i].id, k + 1) })
+  const files = texts.map((t, n) => [join(dir, `read-${n + 1}.md`), t])
+  files.push([join(dir, 'groups.txt'), groupsTxt])
+  // a review whose cards are in no group (material sides only) goes with group 1 — a real turn, once
+  if (reviews.length) files.push([join(dir, 'currency.jsonl'), currencyLines(reviews, e => { const g = e.cards.map(c => groupOfId.get(c)).filter(Number.isInteger); return g.length ? Math.min(...g) : 1 })])
+  const w = writeAll(dir, files, a[0], errln)
+  if (w !== 0) return w
+  out(`readset: ${reads.length} read(s) in ${dir} — truths/index.md is ${kb(buf.length)} (over ${bound} KB) · scope ${scope.length} card(s) in ${groups.length} group(s)${reviews.length ? `, ${curCards.length} of them in ${reviews.length} pair(s) awaiting a re-judgment (currency.jsonl: one finding per review, with its group)` : ''}`)
   groups.forEach((g, k) => {
     const mine = reads.map((r, n) => r.k === k ? `read-${n + 1}.md` : null).filter(Boolean)
     out(`  group ${k + 1}: ${g.length} card(s) (line ${k + 1} of groups.txt) — ${mine.join(' ')}`)

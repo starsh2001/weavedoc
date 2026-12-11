@@ -6,13 +6,15 @@
 // and never absorbed. `owed` is monotone in garbage — a row nobody can read never buys a unit its
 // way out of a round.
 import { existsSync, readFileSync } from 'node:fs'
+import { verifyFileState } from './current-effect.mjs'
 import { basename } from 'node:path'
 import { splitLines } from './core.mjs'
 import { join, materialIds, truthFiles } from './mine.mjs'
 import { fmv } from './read.mjs'
-import { ledgerRowsOf, ledgerIndex, matDigest, truthDigest } from './verify.mjs'
+import { isLedgerVerdict, ledgerDeadState, ledgerRowsOf, ledgerIndex, matDigest } from './verify.mjs'
 import { readVerifiedUnits, verifiedUnitsContract } from './verified-units.mjs'
 import { classifyIntake, intakeIndex, intakeLedgerPath } from './intake-ledger.mjs'
+import { CURRENCY_FILE, isV4, parseCurrencyReview, truthUnitDigest } from './truth-model.mjs'
 
 const readOr = p => { try { return readFileSync(p, 'utf8') } catch { return '' } }
 const pad = (p, n) => `${p}${String(n).padStart(3, '0')}`
@@ -63,13 +65,15 @@ export function cmdScope (m, out, json) {
   // four chances for a concurrent append to hand this narration two generations of the same bytes
   // (review #6). Same bytes, one parse, every view.
   const lidx = ledgerIndex(lf)
-  const ledgerDead = lidx.state === 'unreadable' || lidx.headless > 0
+  const v4 = isV4(m)
+  const carryToken = m.sch.get('verify.ledger.origin.carry') || 'v4-carry'
+  const ledgerDead = ledgerDeadState(lidx) !== ''
   let ledger = ledgerDead ? [] : ledgerRowsOf(lidx).map(r => r.split('\t'))
   const ledgerSbad = [...lidx.malformed].sort()
 
   // Unknown verdicts are quarantined BEFORE classification — they cover nothing and are named.
   // Letting them fall through to the digest compare is how a typo once counted as verified.
-  const ok = v => v === 'verified' || v === 'failed' || v === 'legacy-unbound'
+  const ok = isLedgerVerdict
   const ledgerBad = ledger.filter(f => f.length >= 3 && !ok(f[2])).map(f => `${f[0]} (${f[2]})`)
   ledger = ledger.filter(f => ok(f[2]))
   // Quarantine is NOT absence: a row the machine cannot read must never REDUCE what a round owes,
@@ -140,15 +144,25 @@ export function cmdScope (m, out, json) {
   if (strows.length) {
     const incov = new Set(inter(ondisk, scov))
     const cur = new Map()
-    for (const x of tl) if (incov.has(x.canon)) cur.set(x.canon, truthDigest(x.file))
+    // The digest by mine schema — the v4 unit (card + evidence) or the v3 whole file — through the
+    // ONE function attest and the truth model use, so a row is compared with what was attested.
+    for (const x of tl) if (incov.has(x.canon)) cur.set(x.canon, truthUnitDigest(m, x.canon, x.file, v4))
     for (const f of strows) {
       if (!cur.has(f[0])) continue
       if (f[2] === 'legacy-unbound') { tclass.push(['L', f[0]]); continue }
-      if (f[2] === 'failed') tclass.push(['F', f[0]])
-      else if (cur.get(f[0]) === f[1]) tclass.push(['B', f[0]])
+      // Schema 4 (plan §9.1): a `failed` is a verdict about the bytes it saw. On other bytes it is the
+      // PRIOR verdict of a unit that changed since — owed again, counted stale, never `failed now`.
+      // v3 keeps its rule: a failed row stays failed whatever the bytes.
+      if (f[2] === 'failed') tclass.push(v4 && cur.get(f[0]) !== f[1] ? ['S', f[0], 'failed'] : ['F', f[0]])
+      else if (cur.get(f[0]) === f[1]) tclass.push([v4 && (f[3] ?? '').startsWith(`${carryToken}:`) ? 'C' : 'B', f[0]])
       else tclass.push(['S', f[0]])
     }
   }
+  // Carried rows ARE digest-bound verifications (the claim↔quote verdict the v3 row bound, moved by
+  // migration onto the identical content) — counted inside verified_bound and named apart.
+  const nTcarried = tclass.filter(x => x[0] === 'C').length
+  for (const x of tclass) if (x[0] === 'C') x[0] = 'B'
+  const tfailPrior = uniqSort(tclass.filter(x => x[0] === 'S' && x[2] === 'failed').map(x => x[1]))
   const nTbound = tclass.filter(x => x[0] === 'B').length
   const nTstale = tclass.filter(x => x[0] === 'S').length
   const nTfail = tclass.filter(x => x[0] === 'F').length
@@ -172,6 +186,24 @@ export function cmdScope (m, out, json) {
   const tunver = minus(minus(ondisk, scov), vids)
   const tghost = minus(uniqSort([...vids, ...scov]), diskany)
 
+  // ---- schema 4: the C axis, APART from V (Codex P3 review R8). A pair in the currency-review ledger (a
+  // pre-v4 scoped/record whose meaning the new contract narrowed) awaits a re-judgment whatever its cards'
+  // verification says: a verified or carried card is not owed a verification, and is still owed this.
+  // Listed on its own — the V counts above stay true — and `readset` takes these cards into the reading.
+  // An unreadable ledger is unknown, never zero.
+  let currency = null
+  if (v4) {
+    let cb = null
+    try { cb = readFileSync(join(m.root, CURRENCY_FILE), 'utf8') } catch { cb = null }
+    const cr = cb === null ? null : parseCurrencyReview(cb)
+    if (cr === null) currency = { state: 'missing', pending: null, reviews: [], cards: [] }
+    else if (!cr.ok) currency = { state: 'malformed', pending: null, reviews: [], cards: [] }
+    else {
+      const live = new Set(ondisk)
+      currency = { state: 'ok', pending: cr.pending.length, reviews: cr.pending.map(e => e.id), cards: uniqSort(cr.pending.flatMap(e => e.cards).filter(c => live.has(c))) }
+    }
+  }
+
   // ---- the INTAKE lane. The verify lane above answers "were these bytes checked against their
   // source"; this one answers the question underneath it — "is there any record that this material
   // was handed over at all". THIS is where the digests are compared (compareDigests): scope is the
@@ -184,9 +216,9 @@ export function cmdScope (m, out, json) {
   if (json) {
     const jarr = a => `[${a.map(x => `"${x}"`).join(',')}]`
     out(`{"output_schema_version":1,"command":"scope","version":"${readOr(join(m.root, '.weavedoc', 'VERSION')).replace(/\n+$/, '')}","schema_version":${m.schemaVer()},` +
-      `"ledger_state":"${ledgerDead ? (lidx.state === 'unreadable' ? 'unreadable' : 'headless-rows') : lidx.state}",` +
+      `"ledger_state":"${ledgerDeadState(lidx) || lidx.state}",` +
       `"materials":{"converted":${nMconv},"verified_bound":${nMbound},"legacy_unbound":${nMlegacy},"stale":${nMstale},"failed":${nMfail},"unverified":${nMunver},"used_but_unverified":${nMused},"originless_rows_ignored":${jarr(mOriginless)},"owed":${jarr([...munver, ...mstale, ...mfail])}},` +
-      `"truths":{"live":${ondisk.length},"verified_bound":${nTbound},"legacy_unbound":${tlegacy.length},"stale":${nTstale},"failed":${nTfail},"unverified":${tunver.length},"owed":${jarr([...tunver, ...tstale, ...tfail])}},` +
+      `"truths":{"live":${ondisk.length},"verified_bound":${nTbound},${v4 ? `"carried":${nTcarried},"failed_prior_ids":${jarr(tfailPrior)},` : ''}"legacy_unbound":${tlegacy.length},"stale":${nTstale},"failed":${nTfail},"unverified":${tunver.length},"owed":${jarr([...tunver, ...tstale, ...tfail])}${currency ? `,"currency":{"state":"${currency.state}","pending":${currency.pending === null ? 'null' : currency.pending},"reviews":${jarr(currency.reviews)},"cards":${jarr(currency.cards)}}` : ''}},` +
       // The intake lane on the machine surface too. A human line the JSON does not carry is the
       // two-surfaces split this runtime has paid for twice; additive keys, so schema 1 still holds.
       `"intake":{"ledger_state":"${intake.dead ? (iidx.state === 'unreadable' ? 'unreadable' : 'headless-rows') : iidx.state}",` +
@@ -262,9 +294,15 @@ export function cmdScope (m, out, json) {
     out(`  truths     ${ondisk.length} live · ${nTbound} verified (digest-bound) · ${tlegacy.length} legacy-unbound · ${nTstale} stale · ${nTfail} failed · ${tunver.length} unverified   (source: truths/${m.ledgerFile()} + ## Verified units)`)
     if (tunver.length > 0) out(`    → ${compressIds(tunver)}`)
     if (tstale.length) out(`    → stale: ${compressIds(tstale)}`)
+    // Schema 4: name the stale units whose PRIOR verdict was failed, and the carried verifications —
+    // both lines appear on v4 mines only, so a v3 summary reads exactly as before.
+    if (v4 && tfailPrior.length) out(`    → stale after a failed verdict (the failed bytes changed — owed again, not failed now): ${compressIds(tfailPrior)}`)
+    if (v4 && nTcarried > 0) out(`    (${nTcarried} of the verified are carried — the v3 claim↔quote verdict moved by migration onto identical content; source context and currentness are judged separately)`)
     if (tfail.length) out(`    → failed: ${compressIds(tfail)}`)
     if (tlegacy.length > 0) out(`    → legacy-unbound: ${compressIds(tlegacy)}`)
-    if (!existsSync(join(m.truths, 'verify.md')) && !existsSync(lf)) {
+    if (currency && currency.state !== 'ok') out(`    re-judgment (C, apart from verification): ${CURRENCY_FILE} is ${currency.state} — which pairs await a re-judgment is unknown, not none; run 'weavedoc validate'`)
+    else if (currency && currency.pending > 0) out(`    re-judgment (C, apart from verification): ${currency.pending} pre-v4 pair(s) await a re-judgment — ${currency.reviews.join(' ')} over ${compressIds(currency.cards)}; the next truths verify reads and judges them whatever their verification`)
+    if ((!existsSync(join(m.truths, 'verify.md')) || verifyFileState(m).notRun) && !existsSync(lf)) {
       out('    (no verification ledger — nothing has been cold-verified, so every truth is owed)')
     } else if (tghost.length) {
       // A ledger naming ids that no longer exist covers nothing; said out loud because the covered

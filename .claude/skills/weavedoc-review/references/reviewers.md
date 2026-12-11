@@ -136,9 +136,9 @@ Write the round's verdict to the state file:
 
 The fidelity gate is **not** a cold persona review — it's a mechanical/exhaustive check. But for A0 (conflict re-hunt), cold reviewers add depth:
 
-1. **conflict-hunter** (A0) — for every load-bearing claim in the draft, grep truths by matching tags and exhaustively cross-check structured facts (numbers, dates, names, obligations). This is the heaviest lens — spend the most effort here. A miss is a defect, not an accepted cost.
-2. **grounding-checker** (A1) — every claim traces to a truth → material chain. Invalid or missing citation = finding.
-3. **completeness-checker** (A2) — only when `config.fidelity.completeness: required`. Required elements from the plan + required_tags all present.
+1. **conflict-hunter** (A0) — for every load-bearing claim in the draft, list the current facts under matching tags (`weavedoc list --json --tags …`; a fact that is pending, under review, unknown, blocked or uncurated may not ground a sentence) and exhaustively cross-check structured facts (numbers, dates, names, obligations). This is the heaviest lens — spend the most effort here. A miss is a defect, not an accepted cost.
+2. **grounding-checker** (A1) — every claim traces to an eligible current fact (its claim, read through list/search; its evidence only when the wording is in question). Invalid or missing citation, or a sentence resting on a source line or a past value = finding.
+3. **completeness-checker** (A2) — always for the plan's `required_truths` (each section's `must:`): every eligible one is cited; a required fact that is not eligible is reported as the separate blocking validate names. And when `config.fidelity.completeness: required`: required elements from the plan + required_tags all present.
 
 ## Review — advisory panel lenses
 

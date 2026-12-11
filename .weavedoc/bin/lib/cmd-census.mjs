@@ -69,7 +69,11 @@ export function cmdCensus (m, out) {
   // The work list behind the ratio (mappingState owns what "mapped" means), so no consumer
   // re-derives it. Silent when the ledger is unknown — the warnings below say why.
   const unmapped = []
+  if (ledger.nFragments > 0 || ledger.selected.length > 0) {
+    unmapped.push(`  answer basis  ${ledger.nFragments} fragments · ${ledger.nLive - ledger.nFragments} truths-only  of ${ledger.nLive} live material(s)  ·  coverage  ${ledger.full.length} full · ${ledger.selected.length} selected  (selected = only the facts asked for; never counted as full extraction)`)
+  }
   if (ledger.unmapped.length > 0) unmapped.push(`  → unmapped: ${ledger.unmapped.join(' ')} — no coverage record and no card cites them; map extracts these`)
+  if (ledger.answerable.length > 0) unmapped.push(`  → answerable from fragments, no cards: ${ledger.answerable.join(' ')} — answer_basis fragments: not extraction work; map makes cards only for what a document or a correction needs (selected)`)
   if (ledger.carded.length > 0) unmapped.push(`  → no coverage record, cards exist: ${ledger.carded.join(' ')} — mapped before coverage existed; not extraction work (re-mining duplicates cards or finds nothing new) — write the section from the existing cards, or ask the user for a '## legacy' ruling`)
 
   // "No truth files" is not "nothing to report": a mine whose truths were deleted while index.md

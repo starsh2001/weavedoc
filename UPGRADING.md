@@ -1,6 +1,48 @@
-# UPGRADING — 이 런타임은 이주기를 싣지 않습니다
+# UPGRADING
 
-이 런타임은 **v3 전용**이고, 마이그레이션 도구를 싣지 않습니다. v2→v3 이주기는 0.6.15에서 은퇴했습니다 — v1 경로가 먼저 밟았던 것과 같은 방식으로, **그것을 실은 마지막 번들에 핀으로 고정**해 두었습니다. 은퇴의 근거는 소유자 재정입니다: 사용자가 한 명, 원천이 하나(이미 v3)뿐이라 이 경로의 손님이 영원히 없고, 미래의 사용자는 현행 스키마에서 시작합니다.
+이 런타임은 **schema 4 전용**입니다. schema 3 원천은 이 런타임의 `weavedoc migrate v4`로 옮깁니다. 그보다 오래된 원천은 예전처럼 고정 bridge를 먼저 거칩니다. v2→v3 이주기는 0.6.15에서 은퇴했고, v1 경로가 먼저 밟았던 것과 같은 방식으로 **그것을 실은 마지막 번들에 핀으로 고정**해 두었습니다(아래 *스키마가 낡은 원천을 만나면*).
+
+## 0.12.0: 현재 사실만, 근거·이력 분리, schema 4 — **명시적 전환이 필요합니다**
+
+> 0.12.0은 계획한 실측 비교(비용·품질)를 끝내지 않고 출고했습니다. 효율이나 품질이 좋아졌다는 판정은 없습니다(CHANGELOG 0.12.0).
+
+**번들만 바꿔서는 원천이 전환되지 않습니다.** 0.12 번들을 0.11 원천에 덮어쓰면 원천 파일은 하나도 바뀌지 않습니다. 대신 원천을 읽거나 쓰는 일반 명령(search·list·pull·status·scope·reindex·truth·attest…)이 stdout 없이 exit 2로 거절하고, stderr에 `migrate v4` 순서를 안내합니다. `version`·`validate`·`migrate`와 원천을 읽지 않는 도움 명령(`lang`·`locale`·`interview`·`activate`, 사용법 출력)은 그대로 돕니다. `validate --json`은 `VER-V3-MIGRATE` 진단 하나만 내고 v3 내용은 판정하지 않습니다. 전환하기 전에는 원천에서 답이 나오지 않습니다.
+
+안전한 순서:
+
+1. `node .weavedoc/bin/weavedoc.mjs version` — 번들이 schema 4를 읽는지 확인합니다.
+2. 열린 verify 회차나 끝나지 않은 consecrate가 있으면 **옛 번들에서** 먼저 끝냅니다. 다음 단계의 `--check`가 이런 blocker를 알려 줍니다. 다른 writer가 lock을 잡고 있거나 손상된 marker가 있어도 거절됩니다.
+3. `weavedoc migrate v4 --check` — 아무것도 쓰지 않습니다. 옮겨지는 것, 이어지는 검증(carry), 정리할 부채, blocker를 읽습니다. `--json`도 됩니다.
+4. `weavedoc migrate v4 --apply` — 무엇보다 먼저 backup을 씁니다. backup에 담기는 것은 이 전환이 쓰는 모든 파일의 전후 bytes(전에 없던 파일은 없었다는 기록)와 manifest이고, 원천 전체(자료 원본·문서 등 전환이 건드리지 않는 파일)의 사본이 아닙니다. 기본 위치는 원천 안의 `.weavedoc-migration-backup/v4-<stamp>/`(git에서 스스로 제외됨)이고, Git이 아닌 원천이거나 backup을 원천 밖에 두려면 `--backup-to <dir>`(원천 밖의 빈 폴더)을 씁니다. 원천 전체를 보존하려면 전환 전에 따로 복사해 둡니다. 이어서 journal(`.weavedoc-state/migration-v4.json`)에 단계를 기록하며, 버전 줄을 마지막에 씁니다. 도중에 멈추면 같은 `--apply`로 이어 갑니다. journal이 있는 동안에는 다른 명령이 원천을 읽지 않습니다. `weavedoc migrate v4 --rollback`(외부 backup이면 `--rollback --backup <dir>`)은 전환이 쓴 파일이 모두 전환 전이나 후의 bytes 그대로이고, 그 뒤 새 이력·카드·근거나 끝나지 않은 truth apply가 없을 때만 전환 전 bytes를 그대로 되돌립니다. 그렇지 않으면 아무것도 바꾸지 않고 거절합니다.
+5. `weavedoc validate` 뒤 **의미 정리**: `weavedoc migrate v4 --worklist`와 weavedoc-map의 *After a migration*. 정정 검토, 재판정을 기다리는 pre-v4 scoped/record 쌍, 휴리스틱 목록을 처리합니다. 이어지지 않은 검증은 weavedoc-verify가 맡습니다.
+
+전환이 하지 않는 일:
+
+- **구조만 옮깁니다.** 카드 본문은 근거 파일의 인용이 되고, `corroborated_by`는 legacy 근거 항목이 됩니다. 의미는 판정하지 않습니다. 같은 대상의 옛 값이 카드로 남아 있었다면 그대로 옮겨지므로, 정리는 map이 합니다.
+- **검증은 일부만 이어집니다.** v3 검증 행이 정확한 bytes에 묶여 있던 카드만 verified로 이어지고, failed는 failed로 남습니다. 나머지는 미검증입니다.
+- 정리가 끝나기 전에는 검토 대기 사실과 검토 안 된 정정이 답에 쓰이지 않습니다(pending·uncurated).
+- **문서 seal은 모두 stale이 됩니다.** context digest가 schema와 함께 바뀌기 때문이고, 의도된 동작입니다. 다시 review한 뒤 consecrate합니다.
+
+그 밖의 변화:
+
+- **쓰기는 `truth apply <change.json>` 하나입니다.** 카드·근거·이력을 손으로 고치면 hook gate가 막습니다. 예시는 `.weavedoc/templates/truth-change.json`입니다.
+- **조회는 protocol 2입니다.** `search`는 eligible한 현재 사실만 답으로 주고, `list --tags`는 범위 전체를 판정합니다. 자료 원문 구간 답변, `displace`, `search --open`·`--audit`는 폐기됐습니다. capability는 `displaced`가 빠지고 `current-truth`가 들어갔습니다. protocol 1을 읽던 도구와 화면은 바꿔야 합니다.
+- **init을 다시 실행(reconfigure)하면** 안내 블록과 없는 상태 파일(`currency-review.json` 등)이 채워집니다. 원천 버전은 바꾸지 않습니다. 버전을 바꾸는 것은 `migrate v4`뿐입니다.
+- **버전 줄은 정규 정수여야 합니다**(`03`은 3이 아님). 원천 `.weavedoc/schema`의 `schema.version`을 고쳐도 runtime이 읽는 형식은 바뀌지 않습니다.
+- **`.weavedoc-state`는 원천 안에 둡니다.** 그 폴더나 그 안의 상태 파일이 원천 밖을 가리키는 symlink·junction이면 상태를 쓰는 명령이 거절합니다.
+
+
+## 0.11.0: 새 자료는 원문 구간으로 답하고, 카드는 필요한 사실만 만듭니다
+
+데이터 이주는 없습니다. 번들(`.weavedoc/`)과 두 스킬 트리를 평소처럼 복사합니다. 기존 카드·판정·문서는 다시 쓰지 않습니다.
+
+- **기존 자료는 그대로 카드로만 답합니다.** `answer_basis`가 없는 자료는 `truths`로 읽습니다. 과거에 기각한 값이 원문에 남아 있어도 다시 답이 되지 않습니다. 새로 gather하는 자료에만 `answer_basis: fragments`가 붙습니다.
+- **schema가 추가만으로 바뀌었습니다**(v3 유지). `contextDigest`는 `.weavedoc/schema` 전체를 해시하므로, 봉인된 final이 있는 원천은 그 문서가 `GATE-CONTEXT-CHANGED`가 됩니다. 다시 리뷰하고 확정해야 하며, 자동으로 재봉인하지 않습니다. 0.11.0을 만들 때 확인한 프로젝트 세 곳에는 봉인된 final이 없었습니다.
+- **init을 다시 실행(reconfigure)하면** CLAUDE.md · AGENTS.md 블록의 조회 안내(`search`)가 갱신되어 `CLAUDE-BLOCK-STALE` · `AGENTS-BLOCK-STALE` 경고가 사라집니다. 경고는 차단하지 않습니다.
+- **전파 기록(`.weavedoc-state/propagation.json`)은 없어도 됩니다.** 카드 전용 원천에서는 아무것도 하지 않습니다. fragments 자료가 처음 들어오면 `status`가 `propagation owed`를 보여 주고, 첫 `weavedoc propagate`가 문서를 한 번씩 stale로 표시한 뒤 기록을 만듭니다.
+- **임베딩은 선택입니다.** `.weavedoc-retrieval.json`이 없으면 검색은 lexical만 돌고 그렇다고 밝힙니다. 설정과 `.weavedoc-cache/`는 `config.yaml` 밖에 있어 문서 봉인에 영향을 주지 않습니다. 자료를 외부로 보내는 명령은 사용자가 직접 설정하지 않는 한 실행되지 않습니다.
+- **검색이 전보다 엄격하게 닫습니다(ISSUE-12).** `conflicts.json`을 읽지 못하면 검색이 거절합니다. verify.md의 판정 기록을 온전히 읽지 못하면 어떤 구간도 답하지 않고, `propagate`도 거절합니다. 검증 원장에 식별자 없는 행이 있으면 모든 카드와 자료가 `unknown`입니다. 어느 경우든 `weavedoc validate`가 고칠 곳을 짚습니다. Linux·macOS에서 이름에 백슬래시가 든 `materials/`·`documents/` 항목은 이제 읽지 않고, validate가 `ENTRY-NAME`으로 막습니다. schema의 원장 이름을 바꾸지 않았다면 할 일은 없습니다.
+- **Hammoc 대시보드도 0.11.0 지원 판을 함께 사용합니다.** 구버전은 verify.md의 `status: not-run`, `[displaced]`/`[released]`, `answer basis`, `propagation owed`, `stale_reason`을 해석하지 못합니다. 연동 담당자는 CHANGELOG의 **Hammoc 연동 변경(ISSUE-12)**에 적힌 경로·판정·JSON 규칙을 반영하고, 버전 번호와 함께 최종 태그의 파일 바이트와 fingerprint를 대조해 번들을 교체해야 합니다.
 
 ## 0.10.1: init 설문이 verify 강도를 묻지 않습니다
 
@@ -70,8 +112,9 @@ Codex project hook은 trusted project에서만 load됩니다. reconfigure 뒤 `/
 
 | 원천 | 경로 |
 |---|---|
-| **v2** | 고정 브리지 런타임 **v0.6.14 (commit `ccdd8f8`)** — v2→v3 이주기를 실은 마지막 번들. 그 체크아웃의 `weavedoc upgrade --check` / `--apply`와 그 시점의 이 문서가 정본입니다 |
-| **v1** | 먼저 고정 브리지 런타임 **v0.5.21 (commit `a1c3687`)** 의 `weavedoc upgrade`로 v2까지, 그다음 위의 v0.6.14 브리지로 v3까지 |
+| **v3** | 이 런타임의 `weavedoc migrate v4` — 위 0.12.0 절의 순서(check → apply → validate → 의미 정리) |
+| **v2** | 고정 브리지 런타임 **v0.6.14 (commit `ccdd8f8`)** — v2→v3 이주기를 실은 마지막 번들. 그 체크아웃의 `weavedoc upgrade --check` / `--apply`와 그 시점의 이 문서가 정본입니다 — v3에 닿으면 v3 행 |
+| **v1** | 먼저 고정 브리지 런타임 **v0.5.21 (commit `a1c3687`)** 의 `weavedoc upgrade`로 v2까지, 그다음 위의 v0.6.14 브리지로 v3까지, 그다음 v3 행 |
 
 브리지 체크아웃은 공개 저장소(https://github.com/starsh2001/weavedoc)의 git 이력에 있으므로 지워진 것이 아니라 **주소가 생긴 것**입니다 — 같은 이름의 태그(`v0.6.14`, `v0.5.21`)가 위 커밋을 가리킵니다. 0.7.8까지의 런타임은 같은 브리지를 개발 이력의 커밋(`924e97e`, `0257167`)으로 안내했는데, 그 커밋은 공개 저장소에 없습니다. 위 표의 커밋이 같은 이주기를 싣습니다(주석만 다릅니다). 각 브리지의 UPGRADING.md가 그 구간의 백업 규칙(깨끗한 git 워크트리)·차단 항목·보존식 검증을 그대로 담고 있습니다.
 

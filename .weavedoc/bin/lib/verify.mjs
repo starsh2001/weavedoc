@@ -166,6 +166,23 @@ export function indexLedger (file, rowFilter, knownWords) {
 // words a verdict column may hold.
 export const LEDGER_VERDICTS = ['verified', 'failed', 'legacy-unbound']
 export const ledgerIndex = file => indexLedger(file, rowOk, LEDGER_VERDICTS)
+export const isLedgerVerdict = w => LEDGER_VERDICTS.includes(w)
+
+// THE reading of one index, shared by scope, status and search (ISSUE-12: search judged the winner
+// alone, so a typo'd final verdict read `verified` and a headless row voided nothing there while
+// scope and status voided the whole ledger). '' = alive; otherwise why NO unit may count.
+export const ledgerDeadState = idx => idx.state === 'unreadable' ? 'unreadable' : idx.headless > 0 ? 'headless-rows' : ''
+// One unit's standing: the dead state, `malformed` (its last row is unreadable — quarantined), `none`,
+// `odd-verdict` (its WINNING word is outside the enum), or the verdict word with its digest. Only the
+// winner's word decides: oddWords is history, and an id a later good row repaired stays repaired.
+export function ledgerUnitState (idx, id) {
+  const dead = ledgerDeadState(idx)
+  if (dead) return { state: dead }
+  const row = idx.win.get(id)
+  if (!row) return { state: idx.quarantined.has(id) ? 'malformed' : 'none' }
+  if (!isLedgerVerdict(row[2])) return { state: 'odd-verdict', word: row[2] }
+  return { state: row[2], digest: row[1], standard: row[4] }
+}
 
 // -> "id\tdigest\tverdict\tstandard" per unit, sorted. Quarantined ids are ABSENT by construction.
 // The `-Of` form takes an ALREADY-BUILT index so a consumer holding one (scope) derives every view
@@ -203,7 +220,10 @@ export function truthDigest (file) {
 // REWRITE_PLAN §4: bash's own answer here is platform-dependent, and this is the side that is not.
 export function matDigest (file) {
   const b = readBytes(file)
-  if (b === null) return null
+  return b === null ? null : matDigestBytes(b)
+}
+// The same rule over bytes already in hand, for a reader that must hash the one state it read.
+export function matDigestBytes (b) {
   const lines = b.toString('latin1').split('\n')
   if (lines.length && lines[lines.length - 1] === '') lines.pop()
   const out = []

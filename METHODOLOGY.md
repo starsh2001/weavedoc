@@ -2,7 +2,7 @@
 
 > Weave your scattered documents into a single source of truth — then keep finding where it contradicts itself or falls short, and close each place by a person's ruling.
 
-WeaveDoc is a methodology for keeping **one source** — the *mine* — refined out of the documents a project actually has: reports, contracts, minutes, specs, settings, chats, drafts. An AI agent does the weaving: it converts each material, extracts every fact as a cited card, hunts where the cards disagree and records what is missing. A person rules. Everything taken out of the source afterwards — an answer, a document, another project's lookup — is an **output**, and every output keeps one contract with the source.
+WeaveDoc is a methodology for keeping **one source** — the *mine* — refined out of the documents a project actually has: reports, contracts, minutes, specs, settings, chats, drafts. An AI agent does the weaving: it converts each material and keeps it whole, answers from the cited cards and — for a material that says so (`answer_basis: fragments`) — straight from that material's own cited lines, cards the facts an output needs or a ruling decides, hunts where the cards disagree and records what is missing. A person rules. Everything taken out of the source afterwards — an answer, a document, another project's lookup — is an **output**, and every output keeps one contract with the source.
 
 > **Scope — WeaveDoc refines declared sources; it does not invent.** Its core assumes materials you supply and vouch for, every fact grounded in a verbatim quote, and every disagreement between them ruled by you. Creative work is welcome on the *output* side — a fiction or lyrics session can draw on a mine through its read protocol (`READ.md`) or an answer from `weavedoc-ask` — but an invention is not a source: it enters the mine only if you declare it, and a document built by WeaveDoc's own pipeline may invent nothing (the fidelity gate blocks it). Some principles transfer anywhere (declare your source, cold review, plain language); the workflow is about the source.
 
@@ -21,7 +21,7 @@ Philosophically this is *coherence*, not *correspondence*. WeaveDoc never checks
 
 `무모순 ≠ 기계가 만든 진실` — no-contradiction is not machine-made truth. The machine owns the *consistency work*; the human owns *truth* ("진실이라고 보증하는 건 사람이야" — owner, 2026-07-07). Keep those straight and every other decision below follows.
 
-**Read like a database, written like a refinery.** Reading the mine is a lookup — `pull`, an index, cards with stable ids. Writing to it is a process with gates: a material is declared before it counts, a card must quote its material verbatim, a disagreement waits for a ruling, a gap waits for a decision. Not just any value can go in, and that difference from an ordinary database is the point: it is closer to a ledger of checked facts than to a store.
+**Read like a database, written like a refinery.** Reading the mine is a lookup — `search` for the current facts that match, `list` for a whole range (each fact judged before it is shown: eligible, pending, under review, needing cleanup), stable ids and citation addresses; the quotes and the past stay beside the facts as audit reads. Writing to it is a process with gates: a material is declared before it counts, a card must quote its material verbatim, a disagreement waits for a ruling, a gap waits for a decision. Not just any value can go in, and that difference from an ordinary database is the point: it is closer to a ledger of checked facts than to a store.
 
 ---
 
@@ -38,7 +38,7 @@ No contradiction is the **goal** of refining, not a guarantee. An AI cannot see 
 | found | by |
 |---|---|
 | while refining | verify's reading of the whole claim index |
-| when a new material arrives | the new cards compared against the standing ones |
+| when a new material arrives | the new cards compared against the standing ones — or, when it creates no card, propagation marking the documents it may touch, and answers that show its lines beside the cards and the open entries they meet |
 | while answering | an answer whose cards disagree with each other |
 | while writing | write's check-before-you-cite and review's re-hunt (the gate's A0) |
 
@@ -48,7 +48,11 @@ A late find is not a failure of the method; it is the method working. "Settled" 
 
 ## 3. Two workflows, one methodology
 
-**Refinement — the core.** gather brings materials in, map extracts the cards, verify cold-checks each hop and reads the whole claim index for disagreements, you rule on the obvious ones, gaps records what is missing — repeated whenever materials arrive. Its goal is one state, a **settled** source: every material in and declared, every fact extracted or deliberately left out, every known contradiction ruled or deliberately put off by you, verification done to the standard you set, every gap filled or accepted, and the work committed. Each of those conditions is read off an instrument the mine already has — `census` and the intake ledger, the coverage ledger, the conflict ledger, `scope`, `gaps.md`, git — and the question can be asked of a whole mine or of one new batch of materials.
+**Current facts, not source lines (schema 4, 2026-11-17).** Answers and documents reuse the facts the mine has adopted — one claim each, with the conditions it needs — and never a material line, an evidence quote or a past value: those stay beside the fact as its grounding and its history. A value only a source holds is cleanup work, not an answer; a correction stops the facts it reaches from answering until each is reviewed against it. The paragraph below records the 0.11 step it replaces.
+
+**Answering no longer waits for extraction (RAG mine, 2026-11-07 — superseded on schema 4).** A new material is converted whole and answers from its own lines through `search`; cards are made only for what an output uses (a document cites cards only, so its facts are carded by a selected map first), for a correction and for a ruling. Extraction stops being the price of entry, not the warranty: the current effect of every ruling, correction and retraction is applied to the material's lines by the machine whatever a search ranks first (`[displaced]`, `corrects`, `status: retracted`), older materials keep answering through their cards, and a whole-mine reading of the cards for contradictions is still verify's — a search is never that reading. The design and its measurements: `docs/design/rag-mine-plan-2026-11-07.md`, `docs/design/rag-mine-implementation-2026-11-07.md`.
+
+**Refinement — the core.** gather brings materials in, map extracts the cards (all of a material, or only the facts asked for), verify cold-checks each hop and reads the whole claim index for disagreements, you rule on the obvious ones, gaps records what is missing — repeated whenever materials arrive. Its goal is one state, a **settled** source: every material in and declared, every material either answering from its own lines or extracted (and every fact an output uses carded), every known contradiction ruled or deliberately put off by you, verification done to the standard you set, every gap filled or accepted, and the work committed. Each of those conditions is read off an instrument the mine already has — `census` and the intake ledger, the coverage ledger, the conflict ledger, `scope`, `gaps.md`, git — and the question can be asked of a whole mine or of one new batch of materials.
 
 **Output — on top.** Everything drawn out of the source, each an optional use of it:
 
