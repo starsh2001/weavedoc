@@ -18,7 +18,7 @@ import { PROTOCOL, currentEmbedUnits, mineAuthority, relationLines, searchCurren
 import { isV4 } from './truth-model.mjs'
 
 const USAGE = 'usage: weavedoc search [--json] [--k <n>] [--lex-only] [--audit] <query…> | search --open <cite> [--json] | search --prepare [<mNNN>…]'
-const USAGE4 = 'usage (schema 4): weavedoc search [--json] [--k <n>] [--lex-only] [--authority strict|standard|delegated] <query…> | search --sources [--json] [--k <n>] <query…> | search --prepare'
+const USAGE4 = 'usage (schema 4): weavedoc search [--json] [--k <n>] [--lex-only] [--authority strict|standard|delegated] <query…> [--or <query…>]… | search --sources [--json] [--k <n>] <query…> | search --prepare'
 
 export function cmdSearch (m, out, args) {
   if (isV4(m)) return cmdSearch4(m, out, args)
@@ -115,10 +115,14 @@ function cmdSearch4 (m, out, args) {
   let k = 8
   const kv = val('--k')
   if (kv !== null) { k = Number(kv); if (!Number.isInteger(k) || k < 1 || k > 100) { out(USAGE4); return 2 } }
-  if (a.some(x => x.startsWith('--'))) { out(USAGE4); return 2 }
-  const query = a.join(' ').trim()
-  if (query === '') { out(USAGE4); return 2 }
+  // `--or` separates queries: one read of the mine and one embedding call answer them all (0.12.4)
+  const queries = []; let cur = []
+  for (const x of a) { if (x === '--or') { queries.push(cur.join(' ').trim()); cur = [] } else cur.push(x) }
+  queries.push(cur.join(' ').trim())
+  if (a.some(x => x.startsWith('--') && x !== '--or') || queries.some(q => q === '')) { out(USAGE4); return 2 }
+  const query = queries[0]
   if (sources) {
+    if (queries.length > 1) { out(USAGE4); return 2 }
     if (auth !== null || lexOnly) { out(USAGE4); return 2 }
     const p = searchSources(m, query, { k })
     if (json) { out(JSON.stringify(p)); return p.ok ? 0 : 1 }
@@ -128,11 +132,16 @@ function cmdSearch4 (m, out, args) {
     out(p.hits.length ? '— a value found only here is not a current fact: map re-atomizes it or rules on it' : '— nothing found in the sources; that is not proof they lack it')
     return 0
   }
-  const p = searchCurrent(m, query, { k, lexOnly, authority: auth })
-  if (json) { out(JSON.stringify(p)); return p.ok ? 0 : 1 }
-  if (!p.ok) { out(`search: ${p.message}${p.changed ? ` (changed: ${p.changed.join(', ')})` : ''}`); return 1 }
+  const r = searchCurrent(m, queries.length > 1 ? queries : query, { k, lexOnly, authority: auth })
+  if (json) { out(JSON.stringify(r)); return r.ok ? 0 : 1 }
+  if (!r.ok) { out(`search: ${r.message}${r.changed ? ` (changed: ${r.changed.join(', ')})` : ''}`); return 1 }
+  for (const p of r.queries ?? [r]) printPacket(out, p)
+  return 0
+}
+function printPacket (out, p) {
+  const query = p.query
   const sem = p.lanes.semantic
-  out(`search '${query}' — protocol ${PROTOCOL} · current truths at ${p.authority} · lexical ran · semantic ${sem.state}${sem.reason ? ` (${sem.reason})` : ''} · snapshot ${p.corpus.fingerprint}${p.retried ? ' · re-read once (the mine changed mid-search)' : ''}`)
+  out(`search '${query}' — protocol ${PROTOCOL} · current truths at ${p.authority} · lexical ran · semantic ${sem.state}${sem.window ? ` (top ${sem.window})` : ''}${sem.reason ? ` (${sem.reason})` : ''} · snapshot ${p.corpus.fingerprint}${p.retried ? ' · re-read once (the mine changed mid-search)' : ''}`)
   for (const f of p.facts) {
     out(`  ${f.id}  ${f.claim}${f.labels ? ` ${f.labels}` : ''} — ${f.cite?.material ?? '?'}${f.cite?.location ? ` ${f.cite.location}` : ''} · ${f.verification.state}${f.verification.limit ? ` (${f.verification.state === 'carried' ? 'carried from v3 — that reading only' : 'recorded, not verified'})` : ''}${f.full_text ? ` · full text: weavedoc truth content ${f.id}` : ''}`)
     for (const l of relationLines(f, p.related)) out(l)
@@ -143,5 +152,4 @@ function cmdSearch4 (m, out, args) {
   out(p.none_found
     ? '— nothing matched. That is not proof the mine lacks it: try the exact term, another wording, list --tags, or search --sources for cleanup leads'
     : `— ${p.facts.length} fact(s) of ${p.counts.eligible_matched} eligible match(es) · ${p.counts.pending_matched} pending · ${p.counts.blocked_matched} blocked`)
-  return 0
 }

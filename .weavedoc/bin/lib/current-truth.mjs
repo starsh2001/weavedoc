@@ -217,7 +217,18 @@ function stable (m, once, hooks, command) {
 const conflictRef = e => ({ id: e.id, targets: e.targets, candidates: e.candidates.length, tags: [...new Set(e.candidates.flatMap(c => Array.isArray(c.tags) ? c.tags : []))], note: e.note ? short(e.note) : null })
 
 // ---- search protocol 2 -------------------------------------------------------------------------------
+// One read of the mine answers one query or several (0.12.4): the cards are read and ranked once, the
+// embedding command runs once for every query, and each query gets its own packet. A fact is judged
+// only when a query reaches it (judgeAll lazy).
+//
+// The semantic lane scores every current card, so its order is walked, not taken whole: cards enter
+// in score order until at least SEM_FLOOR have entered AND k eligible facts are among them. No
+// eligible fact is cut above the k-th eligible one (the guarantee the whole-list fusion gave); the
+// cards below the window are not judged, and `counts` count what entered (`lanes.semantic.window`).
+const SEM_FLOOR = 30
 export function searchCurrent (m, query, opts = {}, hooks = {}) {
+  const queries = Array.isArray(query) ? query : [query]
+  const many = Array.isArray(query)
   const k = opts.k ?? 8
   const cap = Math.max(k, 10)
   return stable(m, m => {
@@ -227,78 +238,98 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
     const { model, ids } = j
     const byId = { get: id => j.has(id) ? j.row(id) : undefined }
     const texts = ids.map(id => textOfCard(model.head(id)))
-    const lanes = { lexical: { state: 'ran' }, semantic: { state: 'not-configured' } }
-    const lex = lexicalRank(texts.map(fold), query, texts.length)
-    let sem = []
+    const folded = texts.map(fold)
     const cfg = retrievalConfig(m, opts.env ?? process.env)
-    if (cfg.error) lanes.semantic = { state: 'failed', reason: `retrieval config: ${cfg.error}` }
-    else if (cfg.source === 'off') lanes.semantic = { state: 'off' }
-    else if (cfg.embed && opts.lexOnly) lanes.semantic = { state: 'skipped (--lex-only)' }
+    let semState = { state: 'not-configured' }
+    let qvs = null; let vecs = null
+    if (cfg.error) semState = { state: 'failed', reason: `retrieval config: ${cfg.error}` }
+    else if (cfg.source === 'off') semState = { state: 'off' }
+    else if (cfg.embed && opts.lexOnly) semState = { state: 'skipped (--lex-only)' }
     else if (cfg.embed) {
       // The same inputs as the lexical lane — current facts only; `search --prepare` embeds exactly these.
       const e = cfg.embed
-      const qv = runEmbed(e, [{ id: 'q', text: query }], 'query')
-      if (!qv.ok) lanes.semantic = { state: 'failed', reason: qv.error }
+      const qv = runEmbed(e, queries.map((q, n) => ({ id: `q${n}`, text: q })), 'query', m)
+      if (!qv.ok) semState = { state: 'failed', reason: qv.error, helper: qv.helper }
       else {
-        const q = qv.vectors.get('q'); let missing = 0; let corrupt = 0
-        const sc = []
-        texts.forEach((t, i) => { if (t === '') return; const c = readCached(m, e, unitKey(e, t)); if (c.state === 'ok') sc.push([cosine(q, c.vector), i]); else if (c.state === 'missing') missing++; else corrupt++ })
-        sc.sort((x, y) => y[0] - x[0] || x[1] - y[1])
-        // every scored current fact enters the fusion: k counts ELIGIBLE facts, so no pre-cut may sit
-        // above the first eligible one (a run of ineligible top scores would hide it)
-        sem = sc.map(x => x[1])
-        lanes.semantic = { state: missing + corrupt === 0 ? 'ran' : 'incomplete', model: e.model, revision: e.revision, missing, corrupt }
-        if (missing + corrupt > 0) lanes.semantic.reason = `${missing + corrupt} card(s) have no usable cached vector — run 'weavedoc search --prepare'; the lane ranked only the rest (no other text stands in)`
+        qvs = queries.map((q, n) => qv.vectors.get(`q${n}`))
+        let missing = 0; let corrupt = 0
+        vecs = texts.map(t => { if (t === '') return null; const c = readCached(m, e, unitKey(e, t)); if (c.state === 'ok') return c.vector; if (c.state === 'missing') missing++; else corrupt++; return null })
+        semState = { state: missing + corrupt === 0 ? 'ran' : 'incomplete', model: e.model, revision: e.revision, missing, corrupt, helper: qv.helper }
+        if (missing + corrupt > 0) semState.reason = `${missing + corrupt} card(s) have no usable cached vector — run 'weavedoc search --prepare'; the lane ranked only the rest (no other text stands in)`
       }
     }
-    const s = new Map(); const by = new Map()
-    lex.forEach((i, r) => { s.set(i, (s.get(i) ?? 0) + 1 / (RRF + r + 1)); by.set(i, { lexical: r + 1 }) })
-    sem.forEach((i, r) => { s.set(i, (s.get(i) ?? 0) + 1 / (RRF + r + 1)); by.set(i, { ...(by.get(i) ?? {}), semantic: r + 1 }) })
-    const ranked = [...s.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0]).map(([i]) => ({ i, lanes: by.get(i) }))
-
-    const facts = []; const pending = []; const blocked = []
-    let eligibleMatched = 0; let pendingMatched = 0; let blockedMatched = 0
-    const conflictIds = new Set(); const reviewIds = new Set()
-    for (const { i, lanes: ln } of ranked) {
-      const row = j.row(ids[i])
-      if (row.cat === 'eligible') { eligibleMatched++; if (facts.length < k) facts.push(withRelations({ rank: facts.length + 1, ...compactFact(row.a, authority), lanes: ln }, j.rel)); continue }
-      const r = { ...ref(row), lanes: ln }
-      for (const c of r.conflicts ?? []) conflictIds.add(c)
-      for (const c of r.review ?? []) reviewIds.add(c)
-      if (row.cat === 'pending' || row.cat === 'review') { pendingMatched++; if (pending.length < cap) pending.push(r) } else { blockedMatched++; if (blocked.length < cap) blocked.push(r) }
-    }
-    // A conflict with no target cards is found by its candidates' words and tags — and said as
-    // unknown-scope: which current fact it would touch is not known.
     const targetless = model.conflicts.open.filter(e => e.targets.length === 0)
     const tlText = targetless.map(e => fold([e.note ?? '', ...e.candidates.map(c => `${c.claim} ${(c.tags ?? []).join(' ')}`)].join('\n')))
-    const tlHits = lexicalRank(tlText, query, tlText.length).map(i => targetless[i])
-    const related = relatedOf(facts, byId, j.rel, authority)
-    const conflicts = model.conflicts.open.filter(e => conflictIds.has(e.id)).map(conflictRef)
-    const reviews = model.currency.pending.filter(e => reviewIds.has(e.id)).map(e => ({ id: e.id, verdict: e.verdict, cards: e.cards }))
-    const counts = { cards: ids.length, matched: ranked.length, eligible_matched: eligibleMatched, facts: facts.length, pending_matched: pendingMatched, blocked_matched: blockedMatched, unknown_scope_matched: tlHits.length }
-    const packet = {
-      protocol: PROTOCOL, command: 'search', ok: true, query, authority, k, lanes,
-      facts, related,
-      pending, pending_truncated: pendingMatched > pending.length,
-      blocked, blocked_truncated: blockedMatched > blocked.length,
-      conflicts, reviews,
-      unknown_scope: tlHits.slice(0, cap).map(conflictRef), unknown_scope_truncated: tlHits.length > cap,
-      ...(tlHits.length > cap ? { conflicts_next: CONFLICTS_NEXT([]) } : {}),
-      counts,
-      corpus: { kind: 'current truths — claim, tags, meaning fields, adopted full_text content; no material fragment, evidence quote or history', cards: ids.length },
-      none_found: ranked.length === 0 && tlHits.length === 0,
-      note: facts.length
-        ? 'facts are the current, eligible truths at this authority; pending/blocked are references, never answers. A rank is a position, never a confidence. Not found here is not proof the mine lacks it.'
-        : 'no eligible current fact matched. That is not proof the mine lacks it — pending/blocked/unknown_scope say what is unresolved; a value only in a source is cleanup work (search --sources), not an answer.'
+
+    const packets = queries.map((q, n) => {
+      const lanes = { lexical: { state: 'ran' }, semantic: { ...semState } }
+      const lex = lexicalRank(folded, q, texts.length)
+      let sem = []
+      if (qvs) {
+        const sc = []
+        vecs.forEach((v, i) => { if (v) sc.push([cosine(qvs[n], v), i]) })
+        sc.sort((x, y) => y[0] - x[0] || x[1] - y[1])
+        let eligibleIn = 0
+        for (const [, i] of sc) {
+          if (sem.length >= SEM_FLOOR && eligibleIn >= k) break
+          sem.push(i)
+          if (j.row(ids[i]).cat === 'eligible') eligibleIn++
+        }
+        lanes.semantic.window = sem.length
+      }
+      const s = new Map(); const by = new Map()
+      lex.forEach((i, r) => { s.set(i, (s.get(i) ?? 0) + 1 / (RRF + r + 1)); by.set(i, { lexical: r + 1 }) })
+      sem.forEach((i, r) => { s.set(i, (s.get(i) ?? 0) + 1 / (RRF + r + 1)); by.set(i, { ...(by.get(i) ?? {}), semantic: r + 1 }) })
+      const ranked = [...s.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0]).map(([i]) => ({ i, lanes: by.get(i) }))
+
+      const facts = []; const pending = []; const blocked = []
+      let eligibleMatched = 0; let pendingMatched = 0; let blockedMatched = 0
+      const conflictIds = new Set(); const reviewIds = new Set()
+      for (const { i, lanes: ln } of ranked) {
+        const row = j.row(ids[i])
+        if (row.cat === 'eligible') { eligibleMatched++; if (facts.length < k) facts.push(withRelations({ rank: facts.length + 1, ...compactFact(row.a, authority), lanes: ln }, j.rel)); continue }
+        const r = { ...ref(row), lanes: ln }
+        for (const c of r.conflicts ?? []) conflictIds.add(c)
+        for (const c of r.review ?? []) reviewIds.add(c)
+        if (row.cat === 'pending' || row.cat === 'review') { pendingMatched++; if (pending.length < cap) pending.push(r) } else { blockedMatched++; if (blocked.length < cap) blocked.push(r) }
+      }
+      // A conflict with no target cards is found by its candidates' words and tags — and said as
+      // unknown-scope: which current fact it would touch is not known.
+      const tlHits = lexicalRank(tlText, q, tlText.length).map(i => targetless[i])
+      const related = relatedOf(facts, byId, j.rel, authority)
+      const conflicts = model.conflicts.open.filter(e => conflictIds.has(e.id)).map(conflictRef)
+      const reviews = model.currency.pending.filter(e => reviewIds.has(e.id)).map(e => ({ id: e.id, verdict: e.verdict, cards: e.cards }))
+      const counts = { cards: ids.length, matched: ranked.length, eligible_matched: eligibleMatched, facts: facts.length, pending_matched: pendingMatched, blocked_matched: blockedMatched, unknown_scope_matched: tlHits.length }
+      return {
+        protocol: PROTOCOL, command: 'search', ok: true, query: q, authority, k, lanes,
+        facts, related,
+        pending, pending_truncated: pendingMatched > pending.length,
+        blocked, blocked_truncated: blockedMatched > blocked.length,
+        conflicts, reviews,
+        unknown_scope: tlHits.slice(0, cap).map(conflictRef), unknown_scope_truncated: tlHits.length > cap,
+        ...(tlHits.length > cap ? { conflicts_next: CONFLICTS_NEXT([]) } : {}),
+        counts,
+        corpus: { kind: 'current truths — claim, tags, meaning fields, adopted full_text content; no material fragment, evidence quote or history', cards: ids.length },
+        none_found: ranked.length === 0 && tlHits.length === 0,
+        note: facts.length
+          ? 'facts are the current, eligible truths at this authority; pending/blocked are references, never answers. A rank is a position, never a confidence. Not found here is not proof the mine lacks it.'
+          : 'no eligible current fact matched. That is not proof the mine lacks it — pending/blocked/unknown_scope say what is unresolved; a value only in a source is cleanup work (search --sources), not an answer.'
+      }
+    })
+    return {
+      model,
+      finish: (fp, attempt) => {
+        for (const p of packets) { p.corpus.fingerprint = fp; p.retried = attempt }
+        return many ? { protocol: PROTOCOL, command: 'search', ok: true, queries: packets } : packets[0]
+      }
     }
-    return { model, finish: (fp, attempt) => { packet.corpus.fingerprint = fp; packet.retried = attempt; return packet } }
   }, hooks, 'search')
 }
 
 // The units `search --prepare` embeds on a schema-4 mine: the same current texts the lane ranks.
 export function currentEmbedUnits (m) {
   const model = openModel(m)
-  return model.truthIds().map(id => cardSearchText(model.assess(id))).filter(t => t !== '').map(input => ({ input }))
+  return model.truthIds().map(id => textOfCard(model.head(id))).filter(t => t !== '').map(input => ({ input }))
 }
 
 // ---- list: the filter range, judged whole, then paged ----------------------------------------------

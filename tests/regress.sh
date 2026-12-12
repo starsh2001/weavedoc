@@ -1422,6 +1422,15 @@ meta_rag_contract_properties() {
   expect_pass
   expect_has "groups=6 cases=37"
 }
+meta_semantic_lane_properties() {
+  # The semantic lane after 0.12.4: several queries in one read (--or) with one embedding call, the
+  # semantic window, the vector pack, and the resident embedding helper — consent-gated ("resident":
+  # true), reused, shown by embed status and status, stopped by embed stop, replaced when its process is
+  # gone, falling back to one-shot when the command cannot serve, exiting after its idle time. Exact totals.
+  OUT=$(node "$REPO/tests/semantic-lane-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=5 cases=26"
+}
 meta_rag_search_properties() {
   # `weavedoc search` protocol 2 on schema-4 mines (0.12.0): the lexical lane over current
   # facts, the packet (no fragment path — --open/--audit refused), what may not answer (a correction's
@@ -1430,7 +1439,7 @@ meta_rag_search_properties() {
   # failure modes, cache integrity, config outside every seal, cosine). Exact totals.
   OUT=$(node "$REPO/tests/rag-search-properties.mjs" 2>&1); RC=$?
   expect_pass
-  expect_has "groups=9 cases=65"
+  expect_has "groups=9 cases=66"
 }
 meta_rag_mode_properties() {
   # What mapped and answerable mean on schema 4 (0.12.0): answer_basis grants no answer, an

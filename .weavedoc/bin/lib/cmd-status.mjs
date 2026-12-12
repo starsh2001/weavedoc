@@ -20,6 +20,7 @@ import { mappingState } from './coverage-model.mjs'
 import { ledgerDeadState, ledgerIndex, ledgerRowsOf } from './verify.mjs'
 import { isV4 } from './truth-model.mjs'
 import { listCurrent, mineAuthority } from './current-truth.mjs'
+import { embedState } from './cmd-embed.mjs'
 import { readVerifiedUnits, verifiedUnitsContract } from './verified-units.mjs'
 
 const isDir = p => { try { return statSync(p).isDirectory() } catch { return false } }
@@ -224,6 +225,9 @@ export function cmdStatus (m, out) {
       out(`current truths (${authority}): ${s.eligible} of ${s.total} eligible now · pending ${s.pending} · review ${s.review} · unknown ${s.unknown} · inflight ${s.inflight} · blocked ${s.blocked} · uncurated ${s.uncurated}${s.unverified ? ` · unverified (strict) ${s.unverified}` : ''} — 'weavedoc list' is the full account`)
       for (const w of lv.warnings) out(`  ${w.code}: ${w.message}`)
     }
+    // The semantic lane, when one is configured: one-shot or the resident helper (pid, memory, idle
+    // exit) — a background process the user agreed to is always visible here (0.12.4).
+    { const es = embedState(m); if (!es.lane.startsWith('off')) out(es.line) }
     if (mapping.nFragments > 0) out(`answer basis: ${mapping.nFragments} material(s) declare answer_basis: fragments — on schema 4 a material's own lines answer nothing; ${mapping.answerable.length ? `${mapping.answerable.length} of them hold no card, which is cleanup debt (map)` : 'their facts answer only as cards'}`)
   } else if (mapping.nFragments > 0) {
     out(`answer basis: ${mapping.nFragments} of ${mapping.nLive} material(s) answer from their own fragments ('weavedoc search')${mapping.answerable.length ? ` — ${mapping.answerable.length} hold no cards, which is not owed work` : ''}${mapping.selected.length ? ` · ${mapping.selected.length} selected coverage record(s)` : ''}`)

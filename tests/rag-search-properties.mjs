@@ -192,7 +192,12 @@ process.stdout.write(out.join('\\n') + '\\n')
   wd.env = { FAKE_LOG: log }
   check(wd(root, 'search', '--prepare').rc === 0 && search(root, '바람').lanes.semantic.state === 'ran', 'after the command is fixed, prepare completes and the lane runs', '')
   // a torn cache file is ignored and counted, never read as a vector
-  const anyFile = (() => { let hit = null; const w = d => { for (const n of readdirSync(d)) { const q = join(d, n); if (statSync(q).isDirectory()) w(q); else if (!hit && n.endsWith('.json')) hit = q } }; w(join(root, '.weavedoc-cache', 'emb')); return hit })()
+  const anyFile = (() => { let hit = null; const w = d => { for (const n of readdirSync(d)) { const q = join(d, n); if (statSync(q).isDirectory()) w(q); else if (!hit && n.endsWith('.json') && !n.startsWith('pack')) hit = q } }; w(join(root, '.weavedoc-cache', 'emb')); return hit })()
+  // 0.12.4: the pack holds every vector prepare saw. A torn pack is ignored whole (the files answer),
+  // and a torn file the pack still covers is never read — so the pack is torn first, then the file.
+  const packBin = join(anyFile, '..', '..', 'pack.bin')
+  writeFileSync(packBin, Buffer.alloc(3))
+  check(search(root, '바람').lanes.semantic.state === 'ran', 'a torn vector pack is ignored whole; the per-card files still answer', '')
   writeFileSync(anyFile, readFileSync(anyFile, 'utf8').slice(0, 20))
   const torn = search(root, '바람')
   check(torn.lanes.semantic.state === 'incomplete' && torn.lanes.semantic.corrupt === 1, 'a truncated cache file counts as corrupt, the lane says incomplete', torn.lanes.semantic)
