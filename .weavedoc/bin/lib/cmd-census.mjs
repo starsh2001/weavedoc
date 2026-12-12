@@ -74,7 +74,7 @@ export function cmdCensus (m, out) {
   }
   if (ledger.unmapped.length > 0) unmapped.push(`  → unmapped: ${ledger.unmapped.join(' ')} — no coverage record and no card cites them; map extracts these`)
   if (ledger.answerable.length > 0) unmapped.push(`  → answerable from fragments, no cards: ${ledger.answerable.join(' ')} — answer_basis fragments: not extraction work; map makes cards only for what a document or a correction needs (selected)`)
-  if (ledger.carded.length > 0) unmapped.push(`  → no coverage record, cards exist: ${ledger.carded.join(' ')} — mapped before coverage existed; not extraction work (re-mining duplicates cards or finds nothing new) — write the section from the existing cards, or ask the user for a '## legacy' ruling`)
+  if (ledger.carded.length > 0) unmapped.push(`  → no coverage record, cards exist: ${ledger.carded.join(' ')} — a card cites each, but no coverage section says it was extracted. A material handed over in this run, or one only a correction review or an evidence-add has cited, has NOT been extracted: extract it (0.12.7: this line once read 'not extraction work', and a run skipped a new material and missed its contradiction). One mapped before coverage existed: write the section from its cards, or ask the user for a '## legacy' ruling`)
 
   // "No truth files" is not "nothing to report": a mine whose truths were deleted while index.md
   // still lists them must not read as a fresh empty mine.

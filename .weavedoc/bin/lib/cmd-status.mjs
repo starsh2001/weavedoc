@@ -233,7 +233,7 @@ export function cmdStatus (m, out) {
     out(`answer basis: ${mapping.nFragments} of ${mapping.nLive} material(s) answer from their own fragments ('weavedoc search')${mapping.answerable.length ? ` — ${mapping.answerable.length} hold no cards, which is not owed work` : ''}${mapping.selected.length ? ` · ${mapping.selected.length} selected coverage record(s)` : ''}`)
   }
   if (mapping.carded.length > 0) {
-    out(`coverage: ${mapping.carded.length} material(s) hold cards but no coverage record — a section or a '## legacy' ruling, not extraction; 'weavedoc census' lists them`)
+    out(`coverage: ${mapping.carded.length} material(s) hold cards but no coverage record — extract the ones never extracted (a card from a correction review cites without extracting); for one mapped before coverage existed, a section or a '## legacy' ruling; 'weavedoc census' lists them`)
   }
 
   // verify — DELIBERATELY THE WEAKER CLAIM, and it says so. `scope` owns the verification verdict:

@@ -97,7 +97,7 @@ export function cmdIntake (m, out, argv, ops = realOps) {
     // no original is the one whose `converted.md` no later reviewer can re-derive from anything, so
     // it is the one where an unrecorded edit is least recoverable, not most excusable.
     const copy = copyDigest(m, cid)
-    if (copy === null) { out(`intake: ${cid} has no readable converted.md — a declaration binds the mine's copy as well as the original, and there is nothing here to bind; nothing written`); return 2 }
+    if (copy === null) { out(`intake: ${cid} has no readable converted.md — a declaration binds the mine's copy as well as the original, and there is nothing here to bind; nothing written. Write materials/${cid}/converted.md (and its source) first, then declare it`); return 2 }
 
     let digest = '-'
     let count = '-'

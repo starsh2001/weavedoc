@@ -73,6 +73,15 @@ try {
     const m = /(?:^|[\\/"'])weavedoc\.mjs["']?\s+activate\s+(weavedoc-[a-z]+)(?=\s*(?:$|[;&|]))/.exec(payload.tool_input.command)
     if (m) skill = m[1]
   }
+  // UserPromptSubmit (0.12.7): a prompt that STARTS with `/weavedoc-<skill>` is the user invoking the
+  // skill by name. Claude Code expands such a slash command without a Skill tool call, so the
+  // PostToolUse lease above never fired and the skill's first mine write was denied — a wasted turn
+  // and a second invocation in every run started that way. Only the leading command counts; the
+  // same text anywhere else in a prompt is not an invocation.
+  if (skill === '' && typeof payload?.prompt === 'string') {
+    const m = /^\s*\/(weavedoc-[a-z]+)(?=\s|$)/.exec(payload.prompt)
+    if (m) skill = m[1]
+  }
   const sid = payload?.session_id ?? ''
   // Only weavedoc skills, and only when the session can be named. A lease with no session id
   // belongs to nobody and would be readable by everybody.

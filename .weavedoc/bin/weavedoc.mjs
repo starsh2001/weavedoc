@@ -14,6 +14,8 @@
 //   effects [--json]   read-only: what displacements, corrections and retractions put out of force now
 //   propagate [--check] [--json] [--exempt <doc>:<mNNN>]   mark documents stale for material changes since the last run (map's propagation-only action)
 //   search [--json] [--k <n>] [--lex-only] [--authority <a>] <query…> [--or <query…>]… | --sources <query…> | --prepare   protocol 2 — current facts only (schema 4); --sources is the audit search of evidence quotes and material lines
+//   catalog           regenerate catalog.md from every material's frontmatter (gather)
+//   coverage put <mNNN> <file>   replace or add one material's section of truths/coverage.md (map)
 //   embed status [--json] | embed stop   the semantic lane: off, one-shot, or the resident helper (pid, memory, idle exit); stop ends the helper
 //   list [--json] [--tags <a,b>] [--authority <a>] [--page-size <n>] [--cursor <c>]   schema 4: the whole range judged, then paged — per-tag eligible/pending/review/unknown/uncurated, required tags, a snapshot-bound cursor
 //                     lines, ledger entries for asks, the card work left to map — all or nothing
@@ -32,6 +34,7 @@
 //   census            mine census only (truth files vs index, coverage records, unmapped materials)
 //   reindex [--check] regenerate truths/index.md + truths/tree.md from truth frontmatter (--check: diff only)
 //   retag <old> <new> rename/merge a tag across truths·required_tags·scope_tags (--dry: report only)
+//   help              the command list (the same line a usage error prints)
 //   version           the installed runtime version (.weavedoc/VERSION), fingerprint and schema
 //   lang              the project's reply/artifact language (config.language)
 //   locale            detect the OS language (for init); prints nothing if undetectable
@@ -403,7 +406,7 @@ function cmdActivate (skill) {
 // Every command validates its FULL argument list (WD-CLI-001): an extra argument or an unknown flag
 // is a typo'd intention, and a tool that ignores it does something other than what was asked.
 const USAGE = 'weavedoc [--root <dir>] — validate | pull <term> | impact <material-id> | status [--open] | scope | ' +
-  'readset [--kb <n>] <dir> [<tNNN>...] | adjudicate <verdicts.jsonl> [--findings <file>] | displace <rulings.jsonl> | effects [--json] | search [--json] <query…> [--or <query…>]… | embed status|stop | list [--tags <a,b>] | propagate [--check] | ' +
+  'readset [--kb <n>] <dir> [<tNNN>...] | adjudicate <verdicts.jsonl> [--findings <file>] | displace <rulings.jsonl> | effects [--json] | search [--json] <query…> [--or <query…>]… | embed status|stop | catalog | coverage put <mNNN> <file> | help | list [--tags <a,b>] | propagate [--check] | ' +
   'intake [--no-source] <material-id> <note> | ' +
   'attest <verdict> <round> <standard> <id...> | seal-review <doc-id> [draft|final] | ' +
   'consecrate <doc-id> | conflict list|add|remove | ' +
@@ -642,6 +645,15 @@ switch (cmd) {
     const g = versionGate(mine, errln); if (g) { rc = g; break }
     rc = cmdSearch(mine, outln, rest); break
   }
+  case 'catalog':
+  case 'coverage': {
+    // generated or placed by the runtime (0.12.7): catalog.md, and one coverage section at a time
+    const { openMine, versionGate } = await import('./lib/mine.mjs')
+    const { cmdCatalog, cmdCoverage } = await import('./lib/cmd-views.mjs')
+    const mine = openMine(SCRIPT_DIR, GIVEN_ROOT)
+    const g = versionGate(mine, errln); if (g) { rc = g; break }
+    rc = cmd === 'catalog' ? cmdCatalog(mine, outln, rest) : cmdCoverage(mine, outln, rest); break
+  }
   case 'embed': {
     // Read-only for the mine; `stop` ends the resident embedding helper (outside the mine's files).
     const { openMine, versionGate } = await import('./lib/mine.mjs')
@@ -783,6 +795,9 @@ switch (cmd) {
     if (a.length !== 0) usage2('weavedoc version [--json]')
     rc = cmdVersion(json, (await import('./lib/mine.mjs')).RUNTIME_SCHEMA); break
   }
+  case 'help':
+    // the command list, as a request rather than a mistake (0.12.7: a skill run asked for help and got exit 2)
+    outln(USAGE); rc = 0; break
   default:
     if (NOT_PORTED.has(cmd)) {
       errln(`weavedoc: '${cmd}' is not ported to the Node runtime yet — run it with the bash bundle`)

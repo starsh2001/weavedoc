@@ -27,7 +27,7 @@ import { canonId, listField } from './core.mjs'
 import { fmParse } from './read.mjs'
 import { join, docIds } from './mine.mjs'
 import { CONFLICTS_FILE, addConflict, parseConflicts, removeConflict, serializeConflicts } from './conflict-store.mjs'
-import { ID_SEQUENCES_FILE, parseIdSequences } from './id-sequences.mjs'
+import { ID_SEQUENCES_FILE, allocate, parseIdSequences, serializeIdSequences } from './id-sequences.mjs'
 import { staleFrontmatter } from './cmd-propagate.mjs'
 import { stateWriteFault, today, writeAtomic } from './write.mjs'
 import { cmdTruthRead } from './current-truth.mjs'
@@ -107,7 +107,8 @@ export function planChange (m, change, internal = {}) {
   const date = today()
   const touched = new Set(); const satisfied = []
   const seqText = readBuf(join(m.root, ID_SEQUENCES_FILE))
-  const seq = seqText === null ? null : parseIdSequences(seqText.toString('utf8'))
+  // the ids this same transaction grants (new:<label>, a verify judge's opened conflict) count as granted
+  const seq = internal.idSequencesAfter ? parseIdSequences(internal.idSequencesAfter.toString('utf8')) : seqText === null ? null : parseIdSequences(seqText.toString('utf8'))
   const seen = new Set()
   const afterExists = new Map()   // truth → will it exist after the change
   for (const id of model.truthIds()) afterExists.set(id, true)
@@ -591,11 +592,69 @@ export function cmdTruth (m, out, args, hooks = {}, raw = out) {
   if (mode === 'apply' && file && more.length === 0) {
     let change
     try { change = JSON.parse(readFileSync(file, 'utf8')) } catch (e) { out(`truth apply: cannot read '${file}' as JSON (${e.message}) — nothing written`); return 2 }
-    return report(applyChange(m, change, hooks), 'apply')
+    const ph = resolvePlaceholders(m, change)
+    if (!ph.ok) { out(`truth apply: ${ph.errors.length} problem(s) — nothing written:`); for (const e of ph.errors) out(`  ${e}`); return 2 }
+    if (ph.already) { out(`truth apply: '${change.key}' was applied before (${ph.already}) — nothing written; a new change needs a new key`); return 0 }
+    const rc = report(applyChange(m, ph.change, ph.internal ?? {}, hooks), 'apply')
+    if (rc === 0 && ph.granted.length) out(`  granted: ${ph.granted.map(([l, id]) => `${l} → ${id}`).join(' · ')}`)
+    return rc
   }
   if (mode === 'resume' && !file) return report(resumeChange(m, hooks), 'resume')
   if (mode === 'abort' && !file) return report(abortChange(m), 'abort')
   out(USAGE)
   return 2
 }
+// New ids and new conflicts inside the change file (0.12.7). A put may name its truth `new:<label>`
+// and `effects.conflicts_add` may list ledger entries (targets may name `new:<label>` too); the
+// allocator grants the ids here and its new state is written by the SAME transaction as the cards,
+// evidence, history and ledger — so map no longer allocates one id per process, nor opens one conflict
+// per call. A change whose key the change log already holds is not granted again: re-running the same
+// file after it landed reports what it wrote and writes nothing (a retry never duplicates facts).
+const LABEL = /^new:[A-Za-z0-9_.-]{1,40}$/
+function resolvePlaceholders (m, change) {
+  const errors = []
+  if (!isObj(change)) return { ok: true, change, granted: [] }
+  const ops = Array.isArray(change.ops) ? change.ops : []
+  const adds = isObj(change.effects) ? change.effects.conflicts_add : undefined
+  const labels = ops.filter(o => isObj(o) && isStr(o.truth) && o.truth.startsWith('new')).map(o => o.truth)
+  if (labels.length === 0 && adds === undefined) return { ok: true, change, granted: [] }
+  for (const l of labels) if (!LABEL.test(l)) errors.push(`'${l}' is not a new-fact label — write new:<label> (letters, digits, . _ -)`)
+  if (new Set(labels).size !== labels.length) errors.push('a new:<label> names one new fact — the same label twice in one change')
+  for (const o of ops) if (isObj(o) && isStr(o.truth) && LABEL.test(o.truth) && (o.op !== 'put' || (o.expect !== undefined && o.expect !== 'absent'))) errors.push(`${o.truth}: a new fact is a put with expect "absent" (or no expect)`)
+  if (adds !== undefined && (!Array.isArray(adds) || !adds.every(isObj))) errors.push('effects.conflicts_add is a list of ledger entries {targets, candidates, note?, created?}')
+  if (adds?.some?.(e => isObj(e) && e.id !== undefined)) errors.push('effects.conflicts_add: an entry carries no id — the allocator grants it')
+  if (errors.length) return { ok: false, errors }
+  // a key the change log already holds: this change (or one under its key) landed — never grant again
+  const logB = (() => { try { return readFileSync(join(m.truths, 'history', 'changes.jsonl')) } catch { return null } })()
+  if (logB && isStr(change.key)) {
+    for (const line of logB.toString('utf8').split('\n')) {
+      if (!line) continue
+      let e; try { e = JSON.parse(line) } catch { continue }
+      if (e?.key === change.key) return { ok: true, already: `facts ${(e.ops ?? []).map(o => o.truth).join(' ') || 'none'}`, change, granted: [] }
+    }
+  }
+  const sb = (() => { try { return readFileSync(join(m.root, ID_SEQUENCES_FILE), 'utf8') } catch { return null } })()
+  const seq = sb === null ? null : parseIdSequences(sb)
+  if (seq === null || !seq.ok) return { ok: false, errors: [`${ID_SEQUENCES_FILE} cannot be read — new ids come only from the allocator`] }
+  let next = seq.next
+  const map = new Map(); const granted = []
+  for (const l of labels) { const g = allocate(next, 'truth'); if (!g.ok) return { ok: false, errors: g.diagnostics.map(d => d.detail) }; map.set(l, g.id); granted.push([l, g.id]); next = g.next }
+  const sub = t => isStr(t) && map.has(t) ? map.get(t) : t
+  const conflictsAdd = []
+  for (const e of adds ?? []) {
+    const targets = Array.isArray(e.targets) ? e.targets.map(sub) : e.targets
+    const unknown = (targets ?? []).filter(t => isStr(t) && t.startsWith('new'))
+    if (unknown.length) return { ok: false, errors: [`effects.conflicts_add: ${unknown.join(' ')} names no new fact of this change`] }
+    const g = allocate(next, 'conflict'); if (!g.ok) return { ok: false, errors: g.diagnostics.map(d => d.detail) }
+    next = g.next
+    conflictsAdd.push({ ...e, targets, id: g.id, created: e.created ?? today() })
+    granted.push([`conflict ${conflictsAdd.length}`, g.id])
+  }
+  const effects = { ...change.effects }; delete effects.conflicts_add
+  const resolved = { ...change, ops: ops.map(o => isObj(o) && map.has(o.truth) ? { ...o, truth: map.get(o.truth), expect: 'absent' } : o) }
+  if (Object.keys(effects).length) resolved.effects = effects; else delete resolved.effects
+  if (!resolved.ops.length) delete resolved.ops
+  return { ok: true, change: resolved, internal: { conflictsAdd, idSequencesAfter: Buffer.from(serializeIdSequences(next), 'utf8') }, granted }
+}
+
 export const _internals = { planChange, readMarker, canon }

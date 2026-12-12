@@ -1422,6 +1422,14 @@ meta_rag_contract_properties() {
   expect_pass
   expect_has "groups=6 cases=37"
 }
+meta_map_batch_properties() {
+  # One change per map run (0.12.7): new:<label> facts granted by truth apply, effects.conflicts_add in
+  # the same write, the allocator in the same transaction, a re-run of a landed key granting nothing; the
+  # refused label shapes; help; the intake-before-conversion hint; catalog and coverage put. Exact totals.
+  OUT=$(node "$REPO/tests/map-batch-properties.mjs" 2>&1); RC=$?
+  expect_pass
+  expect_has "groups=4 cases=23"
+}
 meta_semantic_lane_properties() {
   # The semantic lane after 0.12.4: several queries in one read (--or) with one embedding call, the
   # semantic window, the vector pack, and the resident embedding helper — consent-gated ("resident":
@@ -8157,6 +8165,29 @@ acct_hook_lease_records_weavedoc_skill() {
   expect_has '"skill":"weavedoc-gather"'
   expect_has '"s1"'
 }
+hlease_prompt() { # $1=session $2=prompt text; Claude UserPromptSubmit shape
+  hookenv
+  local payload
+  # MSYS rewrites an argument that starts with / into a Windows path; the prompt must reach node as typed
+  payload=$(MSYS2_ARG_CONV_EXCL='*' node -e '
+    const [sid, cwd, prompt] = process.argv.slice(1)
+    process.stdout.write(JSON.stringify({session_id:sid,cwd,hook_event_name:"UserPromptSubmit",prompt}))
+  ' "$1" "$NROOT" "$2")
+  OUT=$(printf '%s' "$payload" | WEAVEDOC_LEASE_DIR="$LDIR" node "$W/.weavedoc/bin/hooks/lease.mjs" 2>&1); RC=$?
+}
+acct_hook_lease_from_a_typed_slash_command() {
+  # 0.12.7: a user typing /weavedoc-gather runs the skill without a Skill tool call, so the
+  # PostToolUse lease never fired and the skill's first mine write was denied. The prompt's LEADING
+  # slash command now grants the lease; the same words later in a prompt do not.
+  hlease_prompt s9 "please explain how /weavedoc-map works"
+  expect_pass
+  hgate s9 materials/m001/converted.md
+  expect_has "$DENY"
+  hlease_prompt s9 "/weavedoc-gather inbox의 파일을 수집해 줘"
+  expect_pass
+  hgate s9 materials/m001/converted.md
+  expect_hasnt "$DENY"
+}
 acct_codex_hook_lease_records_activation_handshake() {
   hlease_codex c1 weavedoc-gather
   expect_pass
@@ -8455,7 +8486,7 @@ pass_hooks_relative_form_notices_without_blocking() {
   # and in any worktree carrying its own .weavedoc/ (the scripts read WEAVEDOC_ROOT themselves). A
   # worktree carrying none cannot reach them, and its gate fails open without a word; whether this
   # repository tracks .weavedoc/ is not validate's to see, so the replant is NAMED: HOOKS-RELATIVE,
-  # a notice that never blocks (owner's ruling, 0.7.7). Three spellings: both entries bare, `./`,
+  # a notice that never blocks (owner's ruling, 0.7.7). Three spellings: every entry bare (three since 0.12.7 added UserPromptSubmit), `./`,
   # and one entry bare beside one prefixed — counted, so a half-replant still says what is left.
   plant_hooks
   set_hook_cmds "$W/.claude/settings.json" '"node .weavedoc/bin/hooks/" + script + ".mjs"'
@@ -8463,7 +8494,7 @@ pass_hooks_relative_form_notices_without_blocking() {
   vrun validate; expect_pass
   expect_hasnt "HOOKS-STALE"
   expect_has "[HOOKS-RELATIVE]"
-  expect_has "plants 2 weavedoc hook entries by a bare relative path"
+  expect_has "plants 3 weavedoc hook entries by a bare relative path"
   plant_hooks
   set_hook_cmds "$W/.claude/settings.json" '"node ./.weavedoc/bin/hooks/" + script + ".mjs"'
   vrun validate; expect_pass
