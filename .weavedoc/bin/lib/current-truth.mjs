@@ -221,7 +221,8 @@ const conflictRef = e => ({ id: e.id, targets: e.targets, candidates: e.candidat
 // embedding command runs once for every query, and each query gets its own packet. A fact is judged
 // only when a query reaches it (judgeAll lazy).
 //
-// The semantic lane scores every current card, so its order is walked, not taken whole: cards enter
+// The fused ranking is judged the same way (counts.judged), and the semantic lane, which scores every
+// current card, is walked, not taken whole: cards enter
 // in score order until at least SEM_FLOOR have entered AND k eligible facts are among them. No
 // eligible fact is cut above the k-th eligible one (the guarantee the whole-list fusion gave); the
 // cards below the window are not judged, and `counts` count what entered (`lanes.semantic.window`).
@@ -285,7 +286,14 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
       const facts = []; const pending = []; const blocked = []
       let eligibleMatched = 0; let pendingMatched = 0; let blockedMatched = 0
       const conflictIds = new Set(); const reviewIds = new Set()
+      // Judged in rank order until at least SEM_FLOOR matches are judged AND k eligible facts are found
+      // (0.12.5): a common word matches hundreds of cards, and judging each one is a read of its card,
+      // evidence and materials. Nothing eligible ranks above the k-th fact unjudged; counts count the
+      // judged prefix (counts.judged of counts.matched).
+      let judged = 0
       for (const { i, lanes: ln } of ranked) {
+        if (judged >= SEM_FLOOR && facts.length >= k) break
+        judged++
         const row = j.row(ids[i])
         if (row.cat === 'eligible') { eligibleMatched++; if (facts.length < k) facts.push(withRelations({ rank: facts.length + 1, ...compactFact(row.a, authority), lanes: ln }, j.rel)); continue }
         const r = { ...ref(row), lanes: ln }
@@ -299,7 +307,7 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
       const related = relatedOf(facts, byId, j.rel, authority)
       const conflicts = model.conflicts.open.filter(e => conflictIds.has(e.id)).map(conflictRef)
       const reviews = model.currency.pending.filter(e => reviewIds.has(e.id)).map(e => ({ id: e.id, verdict: e.verdict, cards: e.cards }))
-      const counts = { cards: ids.length, matched: ranked.length, eligible_matched: eligibleMatched, facts: facts.length, pending_matched: pendingMatched, blocked_matched: blockedMatched, unknown_scope_matched: tlHits.length }
+      const counts = { cards: ids.length, matched: ranked.length, judged, eligible_matched: eligibleMatched, facts: facts.length, pending_matched: pendingMatched, blocked_matched: blockedMatched, unknown_scope_matched: tlHits.length }
       return {
         protocol: PROTOCOL, command: 'search', ok: true, query: q, authority, k, lanes,
         facts, related,
@@ -316,6 +324,7 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
           : 'no eligible current fact matched. That is not proof the mine lacks it — pending/blocked/unknown_scope say what is unresolved; a value only in a source is cleanup work (search --sources), not an answer.'
       }
     })
+    model.saveHeads()
     return {
       model,
       finish: (fp, attempt) => {
@@ -329,7 +338,9 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
 // The units `search --prepare` embeds on a schema-4 mine: the same current texts the lane ranks.
 export function currentEmbedUnits (m) {
   const model = openModel(m)
-  return model.truthIds().map(id => textOfCard(model.head(id))).filter(t => t !== '').map(input => ({ input }))
+  const units = model.truthIds().map(id => textOfCard(model.head(id))).filter(t => t !== '').map(input => ({ input }))
+  model.saveHeads()
+  return units
 }
 
 // ---- list: the filter range, judged whole, then paged ----------------------------------------------

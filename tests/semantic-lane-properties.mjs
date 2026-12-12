@@ -164,5 +164,40 @@ const logOf = log => readFileSync(log, 'utf8').split('\n').filter(Boolean)
   check(b?.lanes?.semantic?.state === 'failed' && /resident must be true or false/.test(b.lanes.semantic.reason) && /idle_minutes must be a positive number/.test(b.lanes.semantic.reason), 'resident and idle_minutes are validated', b?.lanes)
 }
 
+// ---- 6. the heads cache and the judged window (0.12.5+), no semantic lane ----------------------------
+{
+  groups++
+  wd.env = { WEAVEDOC_RETRIEVAL: 'off' }
+  const many = {}
+  for (let n = 1; n <= 40; n++) { const id = `t${String(9 + n).padStart(3, "0")}`; many[id] = { claim: `배송 규칙 ${n}번은 영업일 기준 ${n}일이다`, source: 'm002', quote: `배송 규칙 ${n}번은 영업일 기준 ${n}일이다.` } }
+  const body2 = '# 규칙\n\n' + Object.values(many).map(c => c.quote).join('\n\n') + '\n'
+  const root = makeMine({ m001: { body: DOC }, m002: { body: body2 } }, { ...CARDS, ...many })
+  const heads = join(root, '.weavedoc-cache', 'heads.json')
+  const p1 = wdj(root, 'search', '--json', '--k', '3', '배송').j
+  check(existsSync(heads) && Object.keys(JSON.parse(readFileSync(heads, 'utf8')).cards).length === 44, 'a search writes the heads cache for every card', '')
+  check(p1?.counts?.matched === 41 && p1.counts.judged === 30 && p1.facts.length === 3, 'a common word: judged in rank order until 30 are judged and k facts found — not all 41 matches', p1?.counts)
+  check(/30 of 41 matches judged/.test(wd(root, 'search', '--k', '3', '배송').out), 'the plain summary says how many matches were judged', '')
+  const p2 = wdj(root, 'search', '--json', '--k', '3', '배송').j
+  check(JSON.stringify(p2?.facts) === JSON.stringify(p1?.facts), 'a search ranked from the cache returns the same facts', '')
+  // a hand edit (same size or not) is picked up: the card's stat moved, so it is read again
+  const card = join(root, 'truths', 't004.md')
+  writeFileSync(card, readFileSync(card, 'utf8').replace('회의는 매주 월요일에 열린다', '회의는 매주 화요일에 열린다'))
+  const p3 = wdj(root, 'search', '--json', '화요일').j
+  check(p3?.facts?.some(f => f.id === 't004') && JSON.parse(readFileSync(heads, 'utf8')).cards.t004.claim.includes('화요일'), 'an edited card is re-read and re-cached on the next search', p3?.facts)
+  // a damaged cache is ignored whole and rewritten
+  writeFileSync(heads, '{ not json')
+  const p4 = wdj(root, 'search', '--json', '대금').j
+  check(p4?.facts?.[0]?.id === 't002' && JSON.parse(readFileSync(heads, 'utf8')).version === 1, 'a damaged heads cache is ignored and rewritten', p4?.facts)
+  // the cache only ranks: a poisoned entry with a matching stat changes no returned value
+  const hc = JSON.parse(readFileSync(heads, 'utf8')); hc.cards.t001.claim = '배송은 100년 걸린다'
+  writeFileSync(heads, JSON.stringify(hc))
+  const p5 = wdj(root, 'search', '--json', '배송').j
+  check(p5?.facts?.find(f => f.id === 't001')?.claim === '배송은 영업일 기준 7일 이내다', 'a wrong cache entry can move a rank, never a returned claim (facts are read from the card)', p5?.facts)
+  // a card removed since the cache was written is dropped from it
+  unlinkSync(join(root, 'truths', 't003.md'))
+  wdj(root, 'search', '--json', '보증')
+  check(!('t003' in JSON.parse(readFileSync(heads, 'utf8')).cards), 'a card that no longer exists is pruned from the cache', '')
+}
+
 if (failed.length) { console.log(failed.join('\n---\n')); console.log(`FAILED ${failed.length}`); process.exit(1) }
 console.log(`semantic-lane-properties: groups=${groups} cases=${cases}`)

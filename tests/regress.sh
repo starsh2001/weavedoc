@@ -1426,10 +1426,11 @@ meta_semantic_lane_properties() {
   # The semantic lane after 0.12.4: several queries in one read (--or) with one embedding call, the
   # semantic window, the vector pack, and the resident embedding helper — consent-gated ("resident":
   # true), reused, shown by embed status and status, stopped by embed stop, replaced when its process is
-  # gone, falling back to one-shot when the command cannot serve, exiting after its idle time. Exact totals.
+  # gone, falling back to one-shot when the command cannot serve, exiting after its idle time; and the
+  # heads cache (stat-checked, edits and removals picked up, ranks only) with the judged window. Exact totals.
   OUT=$(node "$REPO/tests/semantic-lane-properties.mjs" 2>&1); RC=$?
   expect_pass
-  expect_has "groups=5 cases=26"
+  expect_has "groups=6 cases=34"
 }
 meta_rag_search_properties() {
   # `weavedoc search` protocol 2 on schema-4 mines (0.12.0): the lexical lane over current

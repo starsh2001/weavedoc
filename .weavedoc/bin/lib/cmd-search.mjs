@@ -151,5 +151,7 @@ function printPacket (out, p) {
   if (p.unknown_scope.length) out(`  open conflict(s) naming no card: ${p.unknown_scope.map(c => c.id).join(' ')} — unresolved, scope unknown${p.conflicts_next ? ` (cut — the rest: ${p.conflicts_next})` : ''}`)
   out(p.none_found
     ? '— nothing matched. That is not proof the mine lacks it: try the exact term, another wording, list --tags, or search --sources for cleanup leads'
-    : `— ${p.facts.length} fact(s) of ${p.counts.eligible_matched} eligible match(es) · ${p.counts.pending_matched} pending · ${p.counts.blocked_matched} blocked`)
+    : p.counts.judged < p.counts.matched
+      ? `— ${p.facts.length} fact(s) · ${p.counts.judged} of ${p.counts.matched} matches judged (the rest rank lower): ${p.counts.eligible_matched} eligible · ${p.counts.pending_matched} pending · ${p.counts.blocked_matched} blocked`
+      : `— ${p.facts.length} fact(s) of ${p.counts.eligible_matched} eligible match(es) · ${p.counts.pending_matched} pending · ${p.counts.blocked_matched} blocked`)
 }

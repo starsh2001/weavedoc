@@ -1,4 +1,4 @@
-0.12.5
-fingerprint: cfaac9c5e5d3  (bin+schema — compare this, not just the version)
+0.12.6
+fingerprint: d02c350a8057  (bin+schema — compare this, not just the version)
 schema: 4 (reads and writes schema 4 only; a v3 mine is moved by 'migrate v4' — --check, --apply, --rollback; a v2 mine reaches v3 via the pinned v0.6.14 bridge first, a v1 mine via the v0.5.21 bridge before that)
 capabilities: root-override search selected-map propagate current-truth

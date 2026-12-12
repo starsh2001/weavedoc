@@ -26,7 +26,7 @@
 //
 // Every consumer (validate, scope, attest, the document gate, contextDigest, and in P3 search/list)
 // reads through this module, so two commands cannot reach two verdicts about one card.
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { canonId, isFence, listField, splitLines, truthLabels, wsnorm } from './core.mjs'
 import { fmParse } from './read.mjs'
@@ -523,6 +523,9 @@ function frontmatterOf (head) {
   return head
 }
 const FM_SUFFIX = '#frontmatter'
+const STAT_SUFFIX = '#stat'
+export const HEADS_FILE = '.weavedoc-cache/heads.json'
+const statToken = p => { try { const s = statSync(p); return `${s.size}:${s.mtimeMs}:${s.ctimeMs}` } catch { return '-' } }
 const MAT_LIST = 'materials/'
 const CARD_LIST = 'truths/'
 const listToken = ids => sha(Buffer.from([...ids].sort(bytewise).join('\n'), 'utf8'))
@@ -540,6 +543,7 @@ export function snapshotDrift (m, files) {
     let now
     if (key === MAT_LIST) now = listToken(materialIds(m))
     else if (key === CARD_LIST) now = listToken(truthFiles(m).map(f => f.slice(f.lastIndexOf('/') + 1).replace(/\.md$/, '')))
+    else if (key.endsWith(STAT_SUFFIX)) now = statToken(abs(key.slice(0, -STAT_SUFFIX.length)))
     else if (key.endsWith(FM_SUFFIX)) { const h = readHead(abs(key.slice(0, -FM_SUFFIX.length))); now = h === null ? '-' : sha(frontmatterOf(h)) } else if (key === MIGRATION_JOURNAL || key === INFLIGHT_FILE) now = stateToken(readStateFile(abs(key)))
     else { const b = readBuf(abs(key)); now = b === null ? '-' : sha(b) }
     if (now !== tok) moved.push(key)
@@ -802,28 +806,71 @@ export function openModel (m) {
   files.set(CARD_LIST, listToken(truthIds))
   // A card's own frontmatter, without its evidence file — what a search ranks on. A full_text card's
   // text includes its primary quote, so it is read whole. card() reuses the bytes read here.
+  //
+  // The heads cache (0.12.5+): .weavedoc-cache/heads.json keeps each card's ranking fields with the
+  // card file's stat (size · mtime · ctime). A card whose stat still matches is ranked from the cache
+  // without being opened — on a real mine, opening 3,168 cards twice per search (read + re-read) was
+  // the whole of a search's own time, while a stat costs a fortieth of an open. Any command that finds
+  // an entry stale re-reads the card and rewrites the entry, so a hand edit or a checkout is picked up
+  // on the next read. The snapshot records such a card by its stat (`<path>#stat`), and the re-read
+  // check compares the stat again. The cache only RANKS: every fact a reader returns is judged from
+  // the card and evidence bytes themselves (card()), so a wrong cache can cost a match, never a value.
   const heads = new Map()
+  let headCache = null; let headDirty = false
+  const headStore = () => {
+    if (headCache === null) {
+      try { const j = JSON.parse(readFileSync(join(m.root, HEADS_FILE), 'utf8')); headCache = j?.version === 1 && j.cards && typeof j.cards === 'object' && !Array.isArray(j.cards) ? j.cards : {} } catch { headCache = {} }
+    }
+    return headCache
+  }
   const head = id => {
     if (cards.has(id)) return cards.get(id)
     if (heads.has(id)) return heads.get(id)
     const p = cardPath(m, id)
-    const buf = truthIds.has(id) ? readBuf(p) : null
+    if (!truthIds.has(id)) { note(rel(p), null); const h = { id, exists: false, buf: null }; heads.set(id, h); return h }
+    const st = statToken(p)
+    const hc = headStore()[id]
+    if (hc && hc.stat === st && st !== '-' && hc.full_text === false && typeof hc.claim === 'string' && Array.isArray(hc.tags)) {
+      files.set(`${rel(p)}${STAT_SUFFIX}`, st)
+      const h = { id, exists: true, buf: undefined, claim: hc.claim, tags: hc.tags, provenance: hc.provenance || 'stated', as_of: hc.as_of ?? '', assumptions: hc.assumptions ?? '', full_text: false }
+      heads.set(id, h)
+      return h
+    }
+    const buf = readBuf(p)   // read AFTER the stat: a write between the two leaves the entry stale, never wrong
     note(rel(p), buf)
     let h
     if (buf === null) h = { id, exists: false, buf }
     else {
       const fmm = fmParse(buf.toString('utf8'))
       const g = k => fmm.get(k) ?? ''
-      if (g('full_text') === 'true') return card(id, buf)
+      const full = g('full_text') === 'true'
+      headStore()[id] = { stat: st, claim: g('claim'), tags: listField(g('tags')), provenance: g('provenance') || 'stated', as_of: g('as_of'), assumptions: g('assumptions'), full_text: full }
+      headDirty = true
+      if (full) return card(id, buf)
       h = { id, exists: true, buf, claim: g('claim'), tags: listField(g('tags')), provenance: g('provenance') || 'stated', as_of: g('as_of'), assumptions: g('assumptions'), full_text: false }
     }
     heads.set(id, h)
     return h
   }
+  // Write the heads cache back when this read found entries to refresh (pruned to the cards that exist).
+  const saveHeads = () => {
+    if (headCache === null) return
+    if (!headDirty && Object.keys(headCache).every(id => truthIds.has(id))) return
+    const keep = {}
+    for (const id of [...truthIds].sort(bytewise)) if (headCache[id]) keep[id] = headCache[id]
+    try {
+      const dir = join(m.root, '.weavedoc-cache'); mkdirSync(dir, { recursive: true })
+      if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n')
+      const p = join(m.root, HEADS_FILE); const tmp = `${p}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+      writeFileSync(tmp, JSON.stringify({ version: 1, cards: keep })); renameSync(tmp, p)
+      headDirty = false
+    } catch {}   // a cache that cannot be written only costs the next read its speed
+  }
   const card = (id, known = undefined) => {
     if (cards.has(id)) return cards.get(id)
     const p = cardPath(m, id)
-    const buf = known !== undefined ? known : heads.has(id) ? heads.get(id).buf : truthIds.has(id) ? readBuf(p) : null
+    const hb = heads.get(id)?.buf
+    const buf = known !== undefined ? known : hb !== undefined && hb !== null ? hb : truthIds.has(id) ? readBuf(p) : null
     note(rel(p), buf)
     const eb = buf === null ? null : readBuf(evidencePath(m, id))
     note(rel(evidencePath(m, id)), eb)
@@ -998,6 +1045,7 @@ export function openModel (m) {
   return {
     m, files, conflicts, currency, writes, ledger: lidx, material, correctionsOf, card, head, assess, evidenceDiagnostics,
     drift: () => snapshotDrift(m, files),
+    saveHeads,
     correctionReach,
     truthIds: () => [...truthIds].sort(bytewise),
     eligible: (id, authority) => eligibility(assess(id), authority)

@@ -21,10 +21,10 @@ fd070ab52cb6d2dcb29b7672c6e56ef7ceee01a466f090a6d6fc119b9458ac1e  .claude/skills
 ca2a18521be0dbd5acff649ffff1df12739b0d10c40bfae6cfc593166e92102c  .claude/skills/weavedoc-verify/SKILL.md
 51a72c7ecd65ee85ec4d7a720f70c717c7d7846a36c1a41e93d97c2f6ad8685d  .claude/skills/weavedoc-write/SKILL.md
 2438369832e8c12313d34e451966bbe7dd15f19b8310850789f38290b007798a  .weavedoc/.gitattributes
-a984a2ecd63f080167568d62156f9ad8338ec83748038d6c19981510619355cc  .weavedoc/FORMATS.md
+bbd8b1ab3e6641d5eb87f9bd3522068dded86f8d24bca337a6fd095c6c8293cb  .weavedoc/FORMATS.md
 6f11b15aa8ae4e04b5546c83c77ad57529dcbf16d0de6a2e2b2a8f471bb44a7a  .weavedoc/PARSER-MODEL.md
 ce52bb20de5b99583e08ca5347165a7c636e9fb304e172a64766e40fea4676eb  .weavedoc/READ.md
-ac2d429cc47303f2c51a5f93744865940b97bd2d548baec0ef5c5939c15a5a9b  .weavedoc/VERSION
+6c9ed48d97859ab93b8e6c25047eef5d121784f1f17632e6d9af9d64fa2d3cfd  .weavedoc/VERSION
 fc3fe50cd6b913fc4cf84f7b256751ec2561f247c3bb73f27fc0aa748e314e87  .weavedoc/bin/embed/client.mjs
 009f3b48e8a29b2d0163e73406b9243ff1ae17c45180d364f74978e168e7bf8c  .weavedoc/bin/embed/e5.py
 012efbb40600703fa2332900b830744addd2fbbf1c2246704b34dc1dc0395dd9  .weavedoc/bin/embed/launch.mjs
@@ -48,7 +48,7 @@ a91c5291bc3081169ae0d5e2bcfe65b73eff358cef847d5f636d25f3071fe559  .weavedoc/bin/
 432f010a4da6c8d3c64667a4329a8bc18d519df7c2284f2d86eb43148ba14675  .weavedoc/bin/lib/cmd-retag.mjs
 a93116c15abc4a3d6600ba45f075f7471d9a9aebf0e1c8be728cc01a4a2a0033  .weavedoc/bin/lib/cmd-scope.mjs
 f6e641dec1346f4e4c4f924c74b65b45de725f51e8ae4a19ed36469e2c24f354  .weavedoc/bin/lib/cmd-seal-review.mjs
-7bb1f63fd1e7c218253173256d3c1cebc752665cf6c43e309060917c660bd652  .weavedoc/bin/lib/cmd-search.mjs
+7c5567ac0d236c8409d49c1ed348682c2603479e1d9dae78362dbe7bcb233125  .weavedoc/bin/lib/cmd-search.mjs
 95285f9cb8a8625287e918d96336db4936063bdea8f2962bac33fcdb7360c0f5  .weavedoc/bin/lib/cmd-state.mjs
 4b7a0ef6c66e3e6012543d55d5ec40bb60116045d33454e127770f610673bb11  .weavedoc/bin/lib/cmd-status.mjs
 8362b946a6afc775a20c8f7d710f7b9d4f77bf92bca9d468d08210b8b4f346fd  .weavedoc/bin/lib/cmd-validate.mjs
@@ -56,7 +56,7 @@ cc932ba4aa321119aa9239b052b3428d5394704cf75287fb1aac2a1d2d7dc190  .weavedoc/bin/
 37fe849ebf46033134053c62467dddf645e8bee14e4d434bc63b1b061e55e5ee  .weavedoc/bin/lib/core.mjs
 1daa72a9d1e408fad133dc95b1fd5d0357b2607e040a1801f162545f88aa2c34  .weavedoc/bin/lib/coverage-model.mjs
 6c35cfa395c32d7fe150bc536f74d14d994a8d9d2e5d63271e55dd257a50e566  .weavedoc/bin/lib/current-effect.mjs
-ce64606780e434eb4035e616f994f7838e8cf0119bfd27a26bee4d588df3cde1  .weavedoc/bin/lib/current-truth.mjs
+cfb369d35401601de9a9b300acd318e130a6c0382bb4edab6e42aa4e17344491  .weavedoc/bin/lib/current-truth.mjs
 ae91f98d9dcfe11b400def8e959627df1b1b02ac443b807b8fbb63eb4711f4f4  .weavedoc/bin/lib/diff.mjs
 697ce07b4915eeb347ab795ebb91955647039f4d2701fec7b0b9bc62ee33cc88  .weavedoc/bin/lib/embed.mjs
 f4e9b441daab6ab13712c1e13d75a6bd6c81be06ddd4d69aaec92408b17a626e  .weavedoc/bin/lib/fragments.mjs
@@ -76,7 +76,7 @@ f600e00c1d9544906d9b01147b0b42a872d10234a9aa92255cb7d7192e80eb8c  .weavedoc/bin/
 96e9fc897941bcf8955fe228591d0e71fdff7a6183687b6997073e19e16f5e70  .weavedoc/bin/lib/review-model.mjs
 60c5948b4fbc34ee120f91a6b89d9a3961de4aae74e78b0e367b24ddbc868527  .weavedoc/bin/lib/search.mjs
 e0d1245cb96c2e456d7bd4905fb5cc228098b6ac4e861e6f18255fcedb91ef34  .weavedoc/bin/lib/truth-apply.mjs
-83132b618c4275ea9d777ee7d96ec8a3a2561a0c664b0fac678121d320b1bca9  .weavedoc/bin/lib/truth-model.mjs
+ba8dadc778496dd9ce8f928283f28fa6e44b8b7656b0a282bf5797b06ae292d8  .weavedoc/bin/lib/truth-model.mjs
 754ea547b868febeb81ef3ab0da4afb3916983a404c52194865d7154fc23b73c  .weavedoc/bin/lib/validate-truths.mjs
 2a7e6aadc8990afb3b6e2dfa0002c131c7dc42a4f8512e47928c982ed1cc8829  .weavedoc/bin/lib/verified-units.mjs
 36e01db0d79ed28ce085916a21c473523530a8a30caddbba00b463f79bc86290  .weavedoc/bin/lib/verify.mjs
