@@ -1474,7 +1474,7 @@ meta_truth_model_properties() {
   # placed by its whole normalized range.
   OUT=$(node "$REPO/tests/truth-model-properties.mjs" 2>&1); RC=$?
   expect_pass
-  expect_has "groups=12 cases=201"
+  expect_has "groups=12 cases=210"
 }
 meta_truth_apply_properties() {
   # Schema 4, P2: truth apply — create/replace/delete with the exact prior bytes in the history (no

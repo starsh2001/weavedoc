@@ -30,7 +30,7 @@ import { canonId } from './core.mjs'
 import { cmdScope } from './cmd-scope.mjs'
 import { fwd, join } from './mine.mjs'
 import { createHash } from 'node:crypto'
-import { adjudicationLines, sectionMatcher } from './current-effect.mjs'
+import { adjudicationLines, resolveSection } from './current-effect.mjs'
 import { CURRENCY_FILE, openModel, parseCurrencyReview } from './truth-model.mjs'
 
 const BOUND_KB = 300   // one reader's read — the size the whole-index measurement holds at
@@ -156,14 +156,11 @@ const SPAN_MAX = 16 * 1024
 function spanOf (model, s) {
   const mat = model.material(s.material)
   if (!mat.exists || !mat.readable) return { span: null, span_state: 'the material cannot be read' }
-  const match = sectionMatcher(s.location)
-  if (!match) return { span: null, span_state: 'the location names no section' }
   const { at, heads } = mat.heads()
-  const hits = new Set()
-  for (const path of heads) { const i = path.findIndex(n => n !== '' && match(n)); if (i >= 0) hits.add(path.slice(0, i + 1).join('\u0000')) }
-  const roots = [...hits].filter(k => ![...hits].some(o => o !== k && k.startsWith(o + '\u0000')))
+  const roots = resolveSection(s.location, heads)
+  if (!roots) return { span: null, span_state: 'the location names no section' }
   if (roots.length !== 1) return { span: null, span_state: roots.length ? 'the location matches several sections' : 'no section of that name' }
-  const root = roots[0].split('\u0000')
+  const root = roots[0]
   const lines = []
   mat.latin1.split('\n').forEach((l, i) => { const p = at[i + 1]; if (p && p.length >= root.length && root.every((n, j) => p[j] === n)) lines.push(Buffer.from(l.replace(/\r$/, ''), 'latin1').toString('utf8')) })
   let span = lines.join('\n').trim()

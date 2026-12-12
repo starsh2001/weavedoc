@@ -133,21 +133,38 @@ export function parseEffectLines (lines) {
   return { displaced, released, malformed }
 }
 
-// A corrects reference's section token, matched against heading names: `§4`, `4`, `4.`, `제4조`…
-// are all "4"; the heading matches when its name starts with that token (after an optional §) and the
-// next character is not a digit. Free-text sections match a heading whose name equals or starts with it.
-// Exported for the schema-4 truth model, which resolves a correction's section on the target's
-// headings alone (truth-model.mjs) — one matcher, so a section cannot mean two things.
-export function sectionMatcher (sec) {
+// A section reference (a corrects entry's `§x`, a readset location) resolved on one material's heading
+// paths: the heading subtrees it names, outermost only — one root is a section, none or several is not.
+// Heading names are compared without inline emphasis (`**…**`, `__…__`, backticks), so
+// `## **4.4 은지**` is section 4.4. Two tiers, the first that matches anything decides:
+//   1. text — a heading whose name equals or starts with the reference (`§11. 1집 의상` picks that
+//      heading even where another section is also numbered 11). Skipped for a bare number, where
+//      "starts with" would also take `4인 컨셉` for `§4`.
+//   2. number — `§4`, `4`, `4.` and `§4 <words>` are section 4; the words describe the part of it that
+//      changed (0.12.2: real mines write references that way, and the number always picked the section
+//      holding the cited part). A heading is section 4 when its name starts with `4` (after an optional
+//      § or 제) and the next character is not another digit or a letter — `4.1`, `4.`, `4)`, `제4조` are
+//      in it; `4인`, `1막`, `4.40` are not.
+// One resolver for the truth model's corrections and readset's spans, so a section cannot mean two things.
+const plainHeading = name => name.replace(/\*\*|__|`/g, '').trim()
+export function resolveSection (sec, headPaths) {
   const s = sec.replace(/^§[ \t]*/, '').trim()
   if (s === '') return null
   const num = /^[0-9]+(?:\.[0-9]+)*/.exec(s)
-  if (num && num[0] === s) {
-    const esc = s.replace(/\./g, '\\.')
-    const re = new RegExp(`^(?:§[ \\t]*)?(?:제[ \\t]*)?${esc}(?![0-9])`)
-    return name => re.test(name.trim())
+  const rest = num ? s.slice(num[0].length) : null
+  const tiers = []
+  if (!num || (rest !== '' && rest !== '.')) tiers.push(name => { const n = plainHeading(name).replace(/^§[ \t]*/, ''); return n === s || n.startsWith(s) })
+  if (num && (rest === '' || rest === '.' || /^\.?[ \t]/.test(rest))) {
+    const re = new RegExp(`^(?:§[ \\t]*)?(?:제[ \\t]*)?${num[0].replace(/\./g, '\\.')}(?![0-9]|[A-Za-z]|(?![조항장절편관])[가-힣])`)
+    tiers.push(name => re.test(plainHeading(name)))
   }
-  return name => { const n = name.trim().replace(/^§[ \t]*/, ''); return n === s || n.startsWith(s) }
+  for (const match of tiers) {
+    const hits = new Set()
+    for (const path of headPaths) { const i = path.findIndex(n => n && match(n)); if (i >= 0) hits.add(path.slice(0, i + 1).join('\u0000')) }
+    const roots = [...hits].filter(k => ![...hits].some(o => o !== k && k.startsWith(o + '\u0000')))
+    if (roots.length) return roots.map(r => r.split('\u0000'))
+  }
+  return []
 }
 
 export function loadEffects (m, { materials = null } = {}) {
@@ -194,18 +211,11 @@ export function loadEffects (m, { materials = null } = {}) {
       const target = canonId(r[1]) ?? r[1]
       const sec = r[2].trim()
       const list = corrections.get(target) ?? []
-      const match = sec === '' ? null : sectionMatcher(sec)
       const mat = matOf(target)
       let scope = 'needs-check'; let heads = []
-      if (match && mat) {
-        // Distinct matching subtrees: a match nested inside another match is the same subtree.
-        const hits = new Map()
-        for (const fr of mat.fragments) {
-          const i = fr.path.findIndex(n => n !== '' && match(n))
-          if (i >= 0) hits.set(fr.path.slice(0, i + 1).join('\u0000'), i)
-        }
-        const roots = [...hits.keys()].filter(k => ![...hits.keys()].some(o => o !== k && k.startsWith(o + '\u0000')))
-        if (roots.length === 1) { scope = 'section'; heads = roots[0].split('\u0000') }
+      if (sec !== '' && mat) {
+        const roots = resolveSection(sec, mat.fragments.map(fr => fr.path))
+        if (roots?.length === 1) { scope = 'section'; heads = roots[0] }
       }
       list.push({ by: id, section: sec, scope, heads })
       corrections.set(target, list)

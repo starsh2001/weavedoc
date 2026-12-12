@@ -34,7 +34,7 @@ import { join, materialIds, truthFiles, isOneName, contextDigest as contextDiges
 import { matDigestBytes, ledgerIndex, ledgerUnitState, truthDigest } from './verify.mjs'
 import { CONFLICTS_FILE, parseConflicts } from './conflict-store.mjs'
 import { scanMarkdown } from './markdown-scan.mjs'
-import { sectionMatcher } from './current-effect.mjs'
+import { resolveSection } from './current-effect.mjs'
 
 export const CURRENCY_FILE = '.weavedoc-state/currency-review.json'
 export const INFLIGHT_FILE = '.weavedoc-state/truth-apply.inflight.json'
@@ -778,16 +778,10 @@ export function openModel (m) {
     for (const c of list) {
       if (c.scope !== null) continue
       c.scope = 'needs-check'; c.heads = []
-      const match = c.section === '' ? null : sectionMatcher(c.section)
       const mat = material(target)
-      if (match && mat.readable) {
-        const hits = new Set()
-        for (const path of mat.heads().heads) {
-          const i = path.findIndex(n => n !== '' && match(n))
-          if (i >= 0) hits.add(path.slice(0, i + 1).join('\u0000'))
-        }
-        const roots = [...hits].filter(k => ![...hits].some(o => o !== k && k.startsWith(o + '\u0000')))
-        if (roots.length === 1) { c.scope = 'section'; c.heads = roots[0].split('\u0000') }
+      if (c.section !== '' && mat.readable) {
+        const roots = resolveSection(c.section, mat.heads().heads)
+        if (roots?.length === 1) { c.scope = 'section'; c.heads = roots[0] }
       }
     }
     return list

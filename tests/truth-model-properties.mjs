@@ -344,6 +344,26 @@ const base = async (extra = {}) => makeMine4({
     check((await S(root6, 't001')).state === 'ok', 'a retracted correcting material corrects nothing')
   }
   {
+    // 0.12.2 (a real mine, migrated on a copy): headings written `## **4.4 …**` and references written
+    // `§4.4 <what changed>` resolved nothing, so every correction spread to the whole material.
+    const BOLD = '# 계약\n\n## **1. 납기**\n\n납기는 9월 30일이다.\n\n배송은 영업일 기준 7일 이내다.\n\n## **2. 대금**\n\n대금은 계약 후 30일 안에 지급한다.\n'
+    const withFix = corrects => base({ mats: { m001: { body: BOLD }, m004: { body: '# 정정\n\n대금 조건을 정정한다.\n', extra: { corrects } } } })
+    check((await S(await withFix('[m001 §2]'), 't001')).state === 'ok', 'a numbered section resolves on a heading in **emphasis**: a fact in another section stays ok')
+    check((await S(await withFix('[m001 §2 대금 지급 시점]'), 't001')).state === 'ok', 'a number followed by words is that numbered section: a fact outside it stays ok')
+    check((await S(await withFix('[m001 §1 납기일 변경]'), 't001')).state === 'check', 'a number followed by words still corrects the facts inside that section')
+    const ce = await lib(await base(), 'current-effect.mjs')
+    const M = (s, h) => ce.resolveSection(s, [[h]]).length === 1
+    check(!M('§4', '4인 컨셉') && !M('§1', '1막: 데뷔') && !M('§1', '1단계: 캐릭터'), 'a number glued to a word is not that section (4인, 1막, 1단계)')
+    check(M('§4', '제4조 납기') && M('§4', '4.1 세부') && M('§4', '4) 목록') && M('4.', '4. 개요') && !M('§4.4', '4.40 다른 절'), 'section 4 is still 4., 4.1, 4), 제4조 — and 4.4 is not 4.40')
+    const TWO = [['유나', '11. 1집 의상'], ['세하', '11. 대학과 활동']]
+    const r = ce.resolveSection('§11. 1집 의상', TWO)
+    check(r.length === 1 && r[0].join('/') === '유나/11. 1집 의상', 'a reference that spells a heading picks it before the number reaches a second section 11', r)
+    check(ce.resolveSection('§11 의상의 스커트 행', TWO).length === 2, 'a number with words no heading starts with falls back to the number — two sections 11 stay several, never one guessed')
+    const wcodes = async corrects => (vjson(await withFix(corrects)).warnings ?? []).filter(w => w.code === 'MAT-CORRECTS-SECTION-UNRESOLVED').length
+    check(await wcodes('[m001 표 2행의 납기]') === 1, 'validate names a corrects section that reaches the whole material (MAT-CORRECTS-SECTION-UNRESOLVED)')
+    check(await wcodes('[m001 §2]') === 0 && await wcodes('[m001]') === 0, 'a resolved section and a declared whole-material correction raise no such warning')
+  }
+  {
     // review binding: correction id + its full revision + the fact identity
     const root = await base({ mats: { m004: { body: '# 정정\n\n납기를 10월 15일로 정정한다.\n', extra: { corrects: '[m001 §납기]' } } } })
     const tm = await lib(root, 'truth-model.mjs'); const vf = await lib(root, 'verify.mjs')

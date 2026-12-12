@@ -723,6 +723,14 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
   const truthsRelV = m.truths.startsWith(`${m.root}/`) ? m.truths.slice(m.root.length + 1) : m.truths
   if (v4) {
     model = openModel(m)
+    // A corrects section that resolves to no heading or to several reaches the WHOLE target: every
+    // fact grounded there stops answering. Said where the reference is written (0.12.2: a real mine
+    // wrote 45 such references in prose — "§4 표 1117행" — and blocked two thirds of its facts).
+    for (const target of materialIds(m)) {
+      for (const cor of model.correctionsOf(target)) {
+        if (cor.section !== '' && cor.scope !== 'section') warn('MAT-CORRECTS-SECTION-UNRESOLVED', M`materials/${cor.by}  corrects ${target} ${U(cor.section)} — no single heading of ${target} matches it, so the correction reaches the whole material; name one heading as it starts (§4.4, §First Light 데뷔일), or [${target}] when the whole is meant`)
+      }
+    }
     let nsealed = 0; let nsealfail = 0; let legacyN = 0; const legacyIds = []
     const grouped = new Map()
     for (const tf of truthPaths) {

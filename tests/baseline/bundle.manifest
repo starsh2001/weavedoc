@@ -1,6 +1,6 @@
 dee579fad3ed3ce7457433dacd0cbbb1bd7e823673e43130700d8ccb4b16920f  .agents/skills/weavedoc-ask/SKILL.md
 36d4ddbade1dfc42a9cff44d68a7410618ef23beb778396f08ea86053460cf7a  .agents/skills/weavedoc-gaps/SKILL.md
-4d61f9c98c5fffab63f76b1841c77c993176fe6ba579d0a77396ee23c21313e5  .agents/skills/weavedoc-gather/SKILL.md
+fd070ab52cb6d2dcb29b7672c6e56ef7ceee01a466f090a6d6fc119b9458ac1e  .agents/skills/weavedoc-gather/SKILL.md
 93e61c4cf10d17efe22832a3031e989ba482e326cd64de65f8fa8252f3d387b0  .agents/skills/weavedoc-init/SKILL.md
 c78288f93dd4a22ab05b7177ae7957ed698986bc04d7dfaf884f7e790da5ccef  .agents/skills/weavedoc-map/SKILL.md
 76a47b08538c93b0c3f66c4e618d8a0de23ed50b8a654266f0e6442d78e4ceb6  .agents/skills/weavedoc-plan/SKILL.md
@@ -11,7 +11,7 @@ ca2a18521be0dbd5acff649ffff1df12739b0d10c40bfae6cfc593166e92102c  .agents/skills
 51a72c7ecd65ee85ec4d7a720f70c717c7d7846a36c1a41e93d97c2f6ad8685d  .agents/skills/weavedoc-write/SKILL.md
 dee579fad3ed3ce7457433dacd0cbbb1bd7e823673e43130700d8ccb4b16920f  .claude/skills/weavedoc-ask/SKILL.md
 36d4ddbade1dfc42a9cff44d68a7410618ef23beb778396f08ea86053460cf7a  .claude/skills/weavedoc-gaps/SKILL.md
-4d61f9c98c5fffab63f76b1841c77c993176fe6ba579d0a77396ee23c21313e5  .claude/skills/weavedoc-gather/SKILL.md
+fd070ab52cb6d2dcb29b7672c6e56ef7ceee01a466f090a6d6fc119b9458ac1e  .claude/skills/weavedoc-gather/SKILL.md
 93e61c4cf10d17efe22832a3031e989ba482e326cd64de65f8fa8252f3d387b0  .claude/skills/weavedoc-init/SKILL.md
 c78288f93dd4a22ab05b7177ae7957ed698986bc04d7dfaf884f7e790da5ccef  .claude/skills/weavedoc-map/SKILL.md
 76a47b08538c93b0c3f66c4e618d8a0de23ed50b8a654266f0e6442d78e4ceb6  .claude/skills/weavedoc-plan/SKILL.md
@@ -21,10 +21,10 @@ c78288f93dd4a22ab05b7177ae7957ed698986bc04d7dfaf884f7e790da5ccef  .claude/skills
 ca2a18521be0dbd5acff649ffff1df12739b0d10c40bfae6cfc593166e92102c  .claude/skills/weavedoc-verify/SKILL.md
 51a72c7ecd65ee85ec4d7a720f70c717c7d7846a36c1a41e93d97c2f6ad8685d  .claude/skills/weavedoc-write/SKILL.md
 2438369832e8c12313d34e451966bbe7dd15f19b8310850789f38290b007798a  .weavedoc/.gitattributes
-07b002fd619f6ecf72b007d962a5bd71f9bda6f8ccc3f4b4f47fd0a458eccc14  .weavedoc/FORMATS.md
+3d55d88a54e97edfcd37771add9ddbc270d88ad7c29ddc30a03e08ec6202b006  .weavedoc/FORMATS.md
 6f11b15aa8ae4e04b5546c83c77ad57529dcbf16d0de6a2e2b2a8f471bb44a7a  .weavedoc/PARSER-MODEL.md
 ce52bb20de5b99583e08ca5347165a7c636e9fb304e172a64766e40fea4676eb  .weavedoc/READ.md
-f6ee69bf1c4b27a242266ccb5aeb4aa8c8306345b9ebe4ff7335b8c940452b81  .weavedoc/VERSION
+f482d06e4ee83158e42999dcf951d5909861dad7e03317deb2b1e2ddd5c46274  .weavedoc/VERSION
 d4af0467d9668b2dc66c0315852fe24ea2e95068b049a031994a6b308c80402d  .weavedoc/bin/hooks/gate.mjs
 3d600dc2cdcf81246c8f1c99eef86bb8a55b5dc1d629150e877a0ace5f5240a2  .weavedoc/bin/hooks/lease.mjs
 f50c5e32abccfab9f1a78274d4fea85b63db5d70847b865c4b67572fd460af2d  .weavedoc/bin/lib/artifact-contracts.mjs
@@ -39,7 +39,7 @@ a6980c22beebceec2679a929ccd3868f23bd5c7448889ebe100ab4f5663f9fa4  .weavedoc/bin/
 816f61014c437355281e9be0487288746ad5d79bebfe06ec70b5df5a2e78ff7b  .weavedoc/bin/lib/cmd-migrate.mjs
 fcddaf11661cddb3570a3279afcb29dad53e0e24cbdff77aeeab934cccc69b78  .weavedoc/bin/lib/cmd-propagate.mjs
 c67aace5e18653b51c6fa2e59dafc820fa4bc340fb8882484f9809ab19ac984e  .weavedoc/bin/lib/cmd-pull.mjs
-4ab8172526646f1d334b9adf2e17c584abb02e11978b9cb2e2ecb3be865567b4  .weavedoc/bin/lib/cmd-readset.mjs
+a91c5291bc3081169ae0d5e2bcfe65b73eff358cef847d5f636d25f3071fe559  .weavedoc/bin/lib/cmd-readset.mjs
 54ff05ec890cdbdd0fcc4da975f12f502941d25aa080ff7af2648a4d5ad8e804  .weavedoc/bin/lib/cmd-reindex.mjs
 432f010a4da6c8d3c64667a4329a8bc18d519df7c2284f2d86eb43148ba14675  .weavedoc/bin/lib/cmd-retag.mjs
 a93116c15abc4a3d6600ba45f075f7471d9a9aebf0e1c8be728cc01a4a2a0033  .weavedoc/bin/lib/cmd-scope.mjs
@@ -47,11 +47,11 @@ f6e641dec1346f4e4c4f924c74b65b45de725f51e8ae4a19ed36469e2c24f354  .weavedoc/bin/
 36d63030ad760968a18700e1f77dca677a29fe14bc7eb14c5caae5acff53c83d  .weavedoc/bin/lib/cmd-search.mjs
 95285f9cb8a8625287e918d96336db4936063bdea8f2962bac33fcdb7360c0f5  .weavedoc/bin/lib/cmd-state.mjs
 a3881c5d91ed165dec080b8c7abc9222200e19b8bb264afadc3d203e4a0e5cdd  .weavedoc/bin/lib/cmd-status.mjs
-0d720b7efe5a2973f33ff1644a5f077363161fa7a8e186aa0257d68062b9f312  .weavedoc/bin/lib/cmd-validate.mjs
+8362b946a6afc775a20c8f7d710f7b9d4f77bf92bca9d468d08210b8b4f346fd  .weavedoc/bin/lib/cmd-validate.mjs
 cc932ba4aa321119aa9239b052b3428d5394704cf75287fb1aac2a1d2d7dc190  .weavedoc/bin/lib/conflict-store.mjs
 37fe849ebf46033134053c62467dddf645e8bee14e4d434bc63b1b061e55e5ee  .weavedoc/bin/lib/core.mjs
 1daa72a9d1e408fad133dc95b1fd5d0357b2607e040a1801f162545f88aa2c34  .weavedoc/bin/lib/coverage-model.mjs
-8c5552c15fd92e76dda0d2729003c24532c5d52ba1007a9fb02b8fedddd2208c  .weavedoc/bin/lib/current-effect.mjs
+6c35cfa395c32d7fe150bc536f74d14d994a8d9d2e5d63271e55dd257a50e566  .weavedoc/bin/lib/current-effect.mjs
 9afd81494f8d12ab151e21241ddcddf930085d11ccc78920c69919e25b98c1c6  .weavedoc/bin/lib/current-truth.mjs
 ae91f98d9dcfe11b400def8e959627df1b1b02ac443b807b8fbb63eb4711f4f4  .weavedoc/bin/lib/diff.mjs
 9b1064ccf4d0428a11366fd54e64d4c57403c0e004282c57c0dc5de96a119892  .weavedoc/bin/lib/embed.mjs
@@ -72,7 +72,7 @@ f600e00c1d9544906d9b01147b0b42a872d10234a9aa92255cb7d7192e80eb8c  .weavedoc/bin/
 96e9fc897941bcf8955fe228591d0e71fdff7a6183687b6997073e19e16f5e70  .weavedoc/bin/lib/review-model.mjs
 60c5948b4fbc34ee120f91a6b89d9a3961de4aae74e78b0e367b24ddbc868527  .weavedoc/bin/lib/search.mjs
 e0d1245cb96c2e456d7bd4905fb5cc228098b6ac4e861e6f18255fcedb91ef34  .weavedoc/bin/lib/truth-apply.mjs
-a61abd03424b7ac7c74968f6b8a424078fe49cbe799d01b27911510927da02a0  .weavedoc/bin/lib/truth-model.mjs
+ea989bc05370902cfa1f5665040ff9205a3ab9ff130f887d2e0f6ab5dc682630  .weavedoc/bin/lib/truth-model.mjs
 754ea547b868febeb81ef3ab0da4afb3916983a404c52194865d7154fc23b73c  .weavedoc/bin/lib/validate-truths.mjs
 2a7e6aadc8990afb3b6e2dfa0002c131c7dc42a4f8512e47928c982ed1cc8829  .weavedoc/bin/lib/verified-units.mjs
 36e01db0d79ed28ce085916a21c473523530a8a30caddbba00b463f79bc86290  .weavedoc/bin/lib/verify.mjs
