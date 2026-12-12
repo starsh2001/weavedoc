@@ -791,4 +791,8 @@ switch (cmd) {
     outln(USAGE)
     process.exit(2)
 }
-process.exit(rc)
+// Exit only after stdout has taken every byte (0.12.4): stdout to a pipe is asynchronous on macOS,
+// and process.exit() with writes still queued cut a large --json packet short there (Linux and
+// Windows write pipes synchronously, so the suite stayed green on both). The empty write's callback
+// runs after every earlier write has been handed to the OS.
+process.stdout.write('', () => process.exit(rc))
