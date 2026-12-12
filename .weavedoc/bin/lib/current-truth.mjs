@@ -95,7 +95,7 @@ const ref = (row) => {
 
 // The whole mine judged once at one authority. A state that makes every answer unknown is a refusal,
 // not a packet of nothing: the conflict ledger, the currency-review ledger, an unreadable marker.
-function judgeAll (m, authority, { only = null } = {}) {
+function judgeAll (m, authority, { only = null, lazy = false } = {}) {
   const model = openModel(m)
   if (model.conflicts.state !== 'ok') return { model, refusal: { error: 'conflicts-unreadable', message: `.weavedoc-state/conflicts.json cannot be read (${model.conflicts.why}) — open conflicts are unknown, not zero; run 'weavedoc validate'` } }
   if (model.currency.state !== 'ok') return { model, refusal: { error: 'currency-unreadable', message: `.weavedoc-state/currency-review.json is ${model.currency.state} — pending re-judgments are unknown, not zero; run 'weavedoc validate'` } }
@@ -106,16 +106,25 @@ function judgeAll (m, authority, { only = null } = {}) {
   // to a tighter one, which are a record with another side. A fact read without its pair has lost the
   // condition it holds under, so no answer is given; a verify.md that does not exist is no pair at all.
   if (!rel.known) return { model, refusal: { error: 'relations-unreadable', message: `${relOf(m, join(m.truths, 'verify.md'))} exists but ${rel.why} — which facts are bound or recorded with another is unknown, not none; no fact is answered without its pair. 'weavedoc validate' names the damage` } }
+  const judged = new Map()
+  const row = id => {
+    if (!judged.has(id)) { const a = model.assess(id); const el = eligibility(a, authority); judged.set(id, { id, a, el, cat: categoryOf(a, el) }) }
+    return judged.get(id)
+  }
+  // lazy: the cards are read, but a fact is judged only when a reader asks for it (row). A search judges
+  // the facts its query matched, not the whole mine (0.12.3: judging all 3,167 facts of a real mine made
+  // every lookup 1.3–4 s against 0.2 s for the schema-3 reader).
+  if (lazy) { const known = new Set(ids); return { model, rel, ids, has: id => known.has(id), row } }
   const rows = []
   for (const id of ids) {
     const c = model.card(id)   // every card is read (and in the snapshot), in scope or not
     if (only && !only(c)) continue
-    const a = model.assess(id)
-    const el = eligibility(a, authority)
-    rows.push({ id, a, el, cat: categoryOf(a, el) })
+    rows.push(row(id))
   }
   return { model, rows, rel }
 }
+// A card's search text without judging it — the same text cardSearchText gives its assessment.
+const textOfCard = c => cardSearchText(!c.exists ? { exists: false } : { exists: true, card: c, primary: c.full_text && c.evidence?.ok ? c.evidence.doc.evidence.find(e => e.role === 'primary') : null })
 
 // The judged pairs a fact stands in (truths/verify.md `## Adjudications`): a `record` (whose statement it
 // is, is the subject — both stand, the other side goes with it), a `bind` (both constraints hold; the
@@ -213,11 +222,11 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
   const cap = Math.max(k, 10)
   return stable(m, m => {
     const authority = mineAuthority(m, opts.authority ?? null)
-    const j = judgeAll(m, authority)
+    const j = judgeAll(m, authority, { lazy: true })
     if (j.refusal) return j
-    const { model, rows } = j
-    const byId = new Map(rows.map(r => [r.id, r]))
-    const texts = rows.map(r => cardSearchText(r.a))
+    const { model, ids } = j
+    const byId = { get: id => j.has(id) ? j.row(id) : undefined }
+    const texts = ids.map(id => textOfCard(model.head(id)))
     const lanes = { lexical: { state: 'ran' }, semantic: { state: 'not-configured' } }
     const lex = lexicalRank(texts.map(fold), query, texts.length)
     let sem = []
@@ -251,7 +260,7 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
     let eligibleMatched = 0; let pendingMatched = 0; let blockedMatched = 0
     const conflictIds = new Set(); const reviewIds = new Set()
     for (const { i, lanes: ln } of ranked) {
-      const row = rows[i]
+      const row = j.row(ids[i])
       if (row.cat === 'eligible') { eligibleMatched++; if (facts.length < k) facts.push(withRelations({ rank: facts.length + 1, ...compactFact(row.a, authority), lanes: ln }, j.rel)); continue }
       const r = { ...ref(row), lanes: ln }
       for (const c of r.conflicts ?? []) conflictIds.add(c)
@@ -266,7 +275,7 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
     const related = relatedOf(facts, byId, j.rel, authority)
     const conflicts = model.conflicts.open.filter(e => conflictIds.has(e.id)).map(conflictRef)
     const reviews = model.currency.pending.filter(e => reviewIds.has(e.id)).map(e => ({ id: e.id, verdict: e.verdict, cards: e.cards }))
-    const counts = { cards: rows.length, matched: ranked.length, eligible_matched: eligibleMatched, facts: facts.length, pending_matched: pendingMatched, blocked_matched: blockedMatched, unknown_scope_matched: tlHits.length }
+    const counts = { cards: ids.length, matched: ranked.length, eligible_matched: eligibleMatched, facts: facts.length, pending_matched: pendingMatched, blocked_matched: blockedMatched, unknown_scope_matched: tlHits.length }
     const packet = {
       protocol: PROTOCOL, command: 'search', ok: true, query, authority, k, lanes,
       facts, related,
@@ -276,7 +285,7 @@ export function searchCurrent (m, query, opts = {}, hooks = {}) {
       unknown_scope: tlHits.slice(0, cap).map(conflictRef), unknown_scope_truncated: tlHits.length > cap,
       ...(tlHits.length > cap ? { conflicts_next: CONFLICTS_NEXT([]) } : {}),
       counts,
-      corpus: { kind: 'current truths — claim, tags, meaning fields, adopted full_text content; no material fragment, evidence quote or history', cards: rows.length },
+      corpus: { kind: 'current truths — claim, tags, meaning fields, adopted full_text content; no material fragment, evidence quote or history', cards: ids.length },
       none_found: ranked.length === 0 && tlHits.length === 0,
       note: facts.length
         ? 'facts are the current, eligible truths at this authority; pending/blocked are references, never answers. A rank is a position, never a confidence. Not found here is not proof the mine lacks it.'

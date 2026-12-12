@@ -594,12 +594,21 @@ const viewOf = text => typeof text === 'object' && text !== null && !Buffer.isBu
 // The v3 seal rule over an evidence quote: every non-blank line verbatim in the body (bytes), and a
 // quote of several lines adjacent there (whitespace-collapsed). What v3 accepted, v4 accepts — a
 // structural migration must not invent seal failures, nor clear them.
+// A material body is whitespace-normalized once per process, not once per quote that cites it (0.12.3:
+// on a real mine that repetition was the largest single cost of judging facts).
+const NORM_CAP = 256
+const normCache = new Map()
+const normOf = body => {
+  let n = normCache.get(body)
+  if (n === undefined) { n = wsnorm(body); if (normCache.size >= NORM_CAP) normCache.delete(normCache.keys().next().value); normCache.set(body, n) }
+  return n
+}
 export function quoteSeal (bodyLatin1, quote) {
   const q = lat(quote)
   const lines = splitLines(q).filter(l => /[^ \t\v\f\r]/.test(l))
   if (lines.length === 0) return { ok: false, why: 'empty' }
   for (const l of lines) if (!bodyLatin1.includes(l)) return { ok: false, why: 'missing' }
-  if (lines.length >= 2 && !wsnorm(bodyLatin1).includes(wsnorm(q))) return { ok: false, why: 'split' }
+  if (lines.length >= 2 && !normOf(bodyLatin1).includes(wsnorm(q))) return { ok: false, why: 'split' }
   const toks = lines.reduce((n, l) => n + l.trim().split(/[ \t\v\f\r]+/).filter(Boolean).length, 0)
   if (toks < 2) return { ok: false, why: 'fragment' }
   return { ok: true }
@@ -791,10 +800,30 @@ export function openModel (m) {
   const cards = new Map()
   const truthIds = new Set(truthFiles(m).map(f => f.slice(f.lastIndexOf('/') + 1).replace(/\.md$/, '')))
   files.set(CARD_LIST, listToken(truthIds))
-  const card = id => {
+  // A card's own frontmatter, without its evidence file — what a search ranks on. A full_text card's
+  // text includes its primary quote, so it is read whole. card() reuses the bytes read here.
+  const heads = new Map()
+  const head = id => {
     if (cards.has(id)) return cards.get(id)
+    if (heads.has(id)) return heads.get(id)
     const p = cardPath(m, id)
     const buf = truthIds.has(id) ? readBuf(p) : null
+    note(rel(p), buf)
+    let h
+    if (buf === null) h = { id, exists: false, buf }
+    else {
+      const fmm = fmParse(buf.toString('utf8'))
+      const g = k => fmm.get(k) ?? ''
+      if (g('full_text') === 'true') return card(id, buf)
+      h = { id, exists: true, buf, claim: g('claim'), tags: listField(g('tags')), provenance: g('provenance') || 'stated', as_of: g('as_of'), assumptions: g('assumptions'), full_text: false }
+    }
+    heads.set(id, h)
+    return h
+  }
+  const card = (id, known = undefined) => {
+    if (cards.has(id)) return cards.get(id)
+    const p = cardPath(m, id)
+    const buf = known !== undefined ? known : heads.has(id) ? heads.get(id).buf : truthIds.has(id) ? readBuf(p) : null
     note(rel(p), buf)
     const eb = buf === null ? null : readBuf(evidencePath(m, id))
     note(rel(evidencePath(m, id)), eb)
@@ -967,7 +996,7 @@ export function openModel (m) {
   }
 
   return {
-    m, files, conflicts, currency, writes, ledger: lidx, material, correctionsOf, card, assess, evidenceDiagnostics,
+    m, files, conflicts, currency, writes, ledger: lidx, material, correctionsOf, card, head, assess, evidenceDiagnostics,
     drift: () => snapshotDrift(m, files),
     correctionReach,
     truthIds: () => [...truthIds].sort(bytewise),

@@ -1,4 +1,4 @@
-dee579fad3ed3ce7457433dacd0cbbb1bd7e823673e43130700d8ccb4b16920f  .agents/skills/weavedoc-ask/SKILL.md
+47a55c10e780756e3b7723ff14d0b6fe0ff45430733607e606982d1b9d9866cd  .agents/skills/weavedoc-ask/SKILL.md
 36d4ddbade1dfc42a9cff44d68a7410618ef23beb778396f08ea86053460cf7a  .agents/skills/weavedoc-gaps/SKILL.md
 fd070ab52cb6d2dcb29b7672c6e56ef7ceee01a466f090a6d6fc119b9458ac1e  .agents/skills/weavedoc-gather/SKILL.md
 93e61c4cf10d17efe22832a3031e989ba482e326cd64de65f8fa8252f3d387b0  .agents/skills/weavedoc-init/SKILL.md
@@ -9,7 +9,7 @@ c78288f93dd4a22ab05b7177ae7957ed698986bc04d7dfaf884f7e790da5ccef  .agents/skills
 3d8532e528ec6824ee4a85e5a57156b2f5c1c596ca4aa88baa30cca0e55d20f5  .agents/skills/weavedoc-review/references/reviewers.md
 ca2a18521be0dbd5acff649ffff1df12739b0d10c40bfae6cfc593166e92102c  .agents/skills/weavedoc-verify/SKILL.md
 51a72c7ecd65ee85ec4d7a720f70c717c7d7846a36c1a41e93d97c2f6ad8685d  .agents/skills/weavedoc-write/SKILL.md
-dee579fad3ed3ce7457433dacd0cbbb1bd7e823673e43130700d8ccb4b16920f  .claude/skills/weavedoc-ask/SKILL.md
+47a55c10e780756e3b7723ff14d0b6fe0ff45430733607e606982d1b9d9866cd  .claude/skills/weavedoc-ask/SKILL.md
 36d4ddbade1dfc42a9cff44d68a7410618ef23beb778396f08ea86053460cf7a  .claude/skills/weavedoc-gaps/SKILL.md
 fd070ab52cb6d2dcb29b7672c6e56ef7ceee01a466f090a6d6fc119b9458ac1e  .claude/skills/weavedoc-gather/SKILL.md
 93e61c4cf10d17efe22832a3031e989ba482e326cd64de65f8fa8252f3d387b0  .claude/skills/weavedoc-init/SKILL.md
@@ -24,7 +24,7 @@ ca2a18521be0dbd5acff649ffff1df12739b0d10c40bfae6cfc593166e92102c  .claude/skills
 3d55d88a54e97edfcd37771add9ddbc270d88ad7c29ddc30a03e08ec6202b006  .weavedoc/FORMATS.md
 6f11b15aa8ae4e04b5546c83c77ad57529dcbf16d0de6a2e2b2a8f471bb44a7a  .weavedoc/PARSER-MODEL.md
 ce52bb20de5b99583e08ca5347165a7c636e9fb304e172a64766e40fea4676eb  .weavedoc/READ.md
-f482d06e4ee83158e42999dcf951d5909861dad7e03317deb2b1e2ddd5c46274  .weavedoc/VERSION
+01a507eda916863d2c56c6d24b13985c877640445bb13e272692d67ccf33f057  .weavedoc/VERSION
 d4af0467d9668b2dc66c0315852fe24ea2e95068b049a031994a6b308c80402d  .weavedoc/bin/hooks/gate.mjs
 3d600dc2cdcf81246c8f1c99eef86bb8a55b5dc1d629150e877a0ace5f5240a2  .weavedoc/bin/hooks/lease.mjs
 f50c5e32abccfab9f1a78274d4fea85b63db5d70847b865c4b67572fd460af2d  .weavedoc/bin/lib/artifact-contracts.mjs
@@ -52,7 +52,7 @@ cc932ba4aa321119aa9239b052b3428d5394704cf75287fb1aac2a1d2d7dc190  .weavedoc/bin/
 37fe849ebf46033134053c62467dddf645e8bee14e4d434bc63b1b061e55e5ee  .weavedoc/bin/lib/core.mjs
 1daa72a9d1e408fad133dc95b1fd5d0357b2607e040a1801f162545f88aa2c34  .weavedoc/bin/lib/coverage-model.mjs
 6c35cfa395c32d7fe150bc536f74d14d994a8d9d2e5d63271e55dd257a50e566  .weavedoc/bin/lib/current-effect.mjs
-9afd81494f8d12ab151e21241ddcddf930085d11ccc78920c69919e25b98c1c6  .weavedoc/bin/lib/current-truth.mjs
+34d4981c1b938b6cab8e81ceaf8d50e9078eae5f1adeeeaae0b0657e0150ccc7  .weavedoc/bin/lib/current-truth.mjs
 ae91f98d9dcfe11b400def8e959627df1b1b02ac443b807b8fbb63eb4711f4f4  .weavedoc/bin/lib/diff.mjs
 9b1064ccf4d0428a11366fd54e64d4c57403c0e004282c57c0dc5de96a119892  .weavedoc/bin/lib/embed.mjs
 f4e9b441daab6ab13712c1e13d75a6bd6c81be06ddd4d69aaec92408b17a626e  .weavedoc/bin/lib/fragments.mjs
@@ -72,7 +72,7 @@ f600e00c1d9544906d9b01147b0b42a872d10234a9aa92255cb7d7192e80eb8c  .weavedoc/bin/
 96e9fc897941bcf8955fe228591d0e71fdff7a6183687b6997073e19e16f5e70  .weavedoc/bin/lib/review-model.mjs
 60c5948b4fbc34ee120f91a6b89d9a3961de4aae74e78b0e367b24ddbc868527  .weavedoc/bin/lib/search.mjs
 e0d1245cb96c2e456d7bd4905fb5cc228098b6ac4e861e6f18255fcedb91ef34  .weavedoc/bin/lib/truth-apply.mjs
-ea989bc05370902cfa1f5665040ff9205a3ab9ff130f887d2e0f6ab5dc682630  .weavedoc/bin/lib/truth-model.mjs
+83132b618c4275ea9d777ee7d96ec8a3a2561a0c664b0fac678121d320b1bca9  .weavedoc/bin/lib/truth-model.mjs
 754ea547b868febeb81ef3ab0da4afb3916983a404c52194865d7154fc23b73c  .weavedoc/bin/lib/validate-truths.mjs
 2a7e6aadc8990afb3b6e2dfa0002c131c7dc42a4f8512e47928c982ed1cc8829  .weavedoc/bin/lib/verified-units.mjs
 36e01db0d79ed28ce085916a21c473523530a8a30caddbba00b463f79bc86290  .weavedoc/bin/lib/verify.mjs
