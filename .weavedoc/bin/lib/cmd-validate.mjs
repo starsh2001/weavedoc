@@ -70,6 +70,8 @@ const words = s => s.split(/[ \t\n]+/).filter(x => x !== '')
 // is a truth file"), and reusing it here would silently shrink the set validate is meant to police.
 // Sorted, because a glob is.
 const TRUTH_GLOB = /^t[0-9].*\.md$/
+// A claim that defers to its quote for the text it names (TRUTH-POINTER-NOT-FULLTEXT, 0.12.8)
+const POINTER_CLAIM = /(다음|아래)과 같|as follows|the following\s*[:.]?\s*$/i
 const lsGlob = d => { try { return readdirSync(d).filter(n => TRUTH_GLOB.test(n)).sort(bytewise) } catch { return [] } }
 
 // catalog_ids: `| m001 | …` rows. Whitespace is stripped from the second field before the id shape
@@ -766,6 +768,17 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
       const msg = U(`${g.ids.length} fact(s) grounded on ${g.material} (${g.ids.slice(0, 12).join(' ')}${g.ids.length > 12 ? ' …' : ''}): ${[...g.reasons].slice(0, 3).join(' · ')}${g.reasons.size > 3 ? ' · …' : ''} — each is check, not usable, until it is re-grounded or rebound with a recorded reason`)
       if (g.code === 'EVIDENCE-REV-CHANGED') warn('EVIDENCE-REV-CHANGED', msg); else warn('EVIDENCE-CORRECTION-UNREVIEWED', msg)
     }
+    // A pointer fact: the claim names a text and defers to its quote ("…의 가사 전문은 다음과 같다") but the card is
+    // no full_text artifact, so `truth content` refuses it and the text answers nothing. v3 cards held the text in
+    // their body; migrate moved it to the quote and flagged only quotes over 4 KB (0.12.8).
+    const pointerIds = []
+    for (const tf of truthPaths) {
+      const id = tf.slice(tf.lastIndexOf('/') + 1).replace(/\.md$/, '')
+      if (!/^t[0-9]{3,}$/.test(id)) continue
+      const h = model.head(id)
+      if (h?.exists && !h.full_text && POINTER_CLAIM.test(h.claim || '')) pointerIds.push(id)
+    }
+    if (pointerIds.length) warn('TRUTH-POINTER-NOT-FULLTEXT', U(`${pointerIds.length} fact(s) whose claim names a text and defers to its quote but are not full_text artifacts (${pointerIds.slice(0, 20).join(' ')}${pointerIds.length > 20 ? ' …' : ''}) — the text sits only in the evidence, so 'truth content' refuses it; adopting each as full_text (or rewriting its claim to the fact it states) is map's work`))
     if (legacyN > 0) warn('EVIDENCE-LEGACY-UNQUOTED', U(`${legacyN} evidence entr${legacyN === 1 ? 'y is' : 'ies are'} a v3 corroboration id with no quote (${legacyIds.slice(0, 20).join(' ')}${legacyIds.length > 20 ? ' …' : ''}) — kept as the record it is, never counted as live support; quoting it is map's work`))
     counts = { ...counts, nsealed, nsealfail }
 

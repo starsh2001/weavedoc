@@ -1549,7 +1549,7 @@ meta_current_truth_properties() {
   # re-check, damaged ledgers/markers, retag through one truth apply, pull/impact/effects/status on v4.
   OUT=$(node "$REPO/tests/current-truth-properties.mjs" 2>&1); RC=$?
   expect_pass
-  expect_has "groups=12 cases=79"
+  expect_has "groups=12 cases=80"
 }
 meta_current_truth_e2e_properties() {
   # Schema 4, P3-B: the user flows end to end — a mine made by init's steps is born schema 4; a new
