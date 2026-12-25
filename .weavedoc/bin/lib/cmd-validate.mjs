@@ -10,7 +10,7 @@
 // The scale was a whole-output comparison against the bash runtime over every mine the regression
 // cases build — a substring suite cannot grade a rewrite whose contract is bytes. Both that scale
 // and its reference are gone; the last run of it is in tests/baseline/parity-final-2026-08-05.md.
-import { statSync, realpathSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, statSync, realpathSync, readFileSync, readdirSync } from 'node:fs'
 import { bomFenceBytes, canonId, correctsRefs, isDate, isFence, isPlaceholder, inList, listField, fmVal, pipes, splitLines, U, M } from './core.mjs'
 import { DECLARATIONS, classifyIntake, intakeIndex, intakeLedgerPath } from './intake-ledger.mjs'
 import { join, materialIds, mdirFor, docIds, tfileFor, docFinalPath, ledgerNameFaults, oddEntries, RUNTIME_SCHEMA, CANON_INT } from './mine.mjs'
@@ -72,6 +72,7 @@ const words = s => s.split(/[ \t\n]+/).filter(x => x !== '')
 const TRUTH_GLOB = /^t[0-9].*\.md$/
 // A claim that defers to its quote for the text it names (TRUTH-POINTER-NOT-FULLTEXT, 0.12.8)
 const POINTER_CLAIM = /(다음|아래)과 같|as follows|the following\s*[:.]?\s*$/i
+const FULLTEXT_WORD = /전문|full[ -]text|verbatim/i
 const lsGlob = d => { try { return readdirSync(d).filter(n => TRUTH_GLOB.test(n)).sort(bytewise) } catch { return [] } }
 
 // catalog_ids: `| m001 | …` rows. Whitespace is stripped from the second field before the id shape
@@ -148,7 +149,16 @@ function splitLinesBytes (p) {
 // truths/coverage.md — map-written (element → truth ids, skips with reasons: T2's audit surface).
 // FLOOR, not a warranty: every section resolves to a material, every mentioned id exists, and every
 // truth from a *sectioned* material appears in it. Materials with no section are legal (legacy).
-function validateCoverage (m, { prob }, covPath, matIds, truthPaths) {
+// A card deleted through truth apply: its history's last change ended in "deleted". A card file removed by
+// hand leaves a history that ends on a live unit — that is a dangling id, not a recorded deletion.
+function deletedThroughApply (m, id) {
+  const p = join(m.truths, 'history', `${id}.jsonl`)
+  if (!existsSync(p)) return false
+  const h = parseHistory(readFileSync(p), id)
+  const last = h.entries?.[h.entries.length - 1]
+  return h.ok !== false && last?.after_digest === 'deleted'
+}
+function validateCoverage (m, { prob, warn }, covPath, matIds, truthPaths) {
   const q = s => `'${s}'`
   // References stay lenient (FORMATS pins the FOLDER spelling only), so every id used as a KEY is
   // normalised: `source: m5`, `## m005` and `t1` must land on the same entry as their canonical
@@ -161,7 +171,7 @@ function validateCoverage (m, { prob }, covPath, matIds, truthPaths) {
   for (const a of matIds) { if (a === '') continue; mat.add(a); if (norm(a) !== '') mat.add(norm(a)) }
   // (id, source) pairs. Built by SPLITTING ON SPACE and then on ':' exactly as the original does, so
   // a source value holding either character truncates the same way here as there.
-  const tsrc = new Map(); const tid2file = new Map()
+  const tsrc = new Map(); const tid2file = new Map(); const deletedRefs = new Set()
   for (const p of truthPaths) {
     const b = p.slice(p.lastIndexOf('/') + 1).replace(/\.md$/, '')
     const s = fmv(p, 'source')
@@ -218,10 +228,14 @@ function validateCoverage (m, { prob }, covPath, matIds, truthPaths) {
     while ((mm = /t[0-9]+/.exec(rest)) !== null) {
       const id = mm[0]
       rest = rest.slice(mm.index + mm[0].length)
-      if (!tsrc.has(id) && !tid2file.has(norm(id))) prob('COVERAGE-DANGLING', M`truths/coverage.md  mentions ${q(id)} — no such truth file`)
+      // a card deleted through truth apply keeps its history: coverage still naming it is an old record of
+      // what that line became, not a dangling id (0.12.9 — every merge and delete failed validate until the
+      // coverage section was hand-edited). Shown once, as debt; an id with no card and no history stays a problem.
+      if (!tsrc.has(id) && !tid2file.has(norm(id))) { if (deletedThroughApply(m, id)) deletedRefs.add(id); else prob('COVERAGE-DANGLING', M`truths/coverage.md  mentions ${q(id)} — no such truth file`) }
       else if (sec !== '') mention.add(`${norm(sec)},${norm(id) !== '' ? norm(id) : id}`)
     }
   }
+  if (deletedRefs.size) { const ids = [...deletedRefs].sort(bytewise); warn('COVERAGE-DELETED-REF', M`truths/coverage.md  names ${ids.length} deleted card(s) (${ids.slice(0, 20).join(' ')}${ids.length > 20 ? ' …' : ''}) — each has its history; point the line at the card that replaced it, or mark it skipped, at the next map of that material`) }
   // Checked here, not inline: `## legacy` may sit ABOVE the `## m<id>` sections, so hassec is only
   // complete once the whole file has been read.
   for (const l of [...legseen].sort(bytewise)) {
@@ -776,7 +790,15 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
       const id = tf.slice(tf.lastIndexOf('/') + 1).replace(/\.md$/, '')
       if (!/^t[0-9]{3,}$/.test(id)) continue
       const h = model.head(id)
-      if (h?.exists && !h.full_text && POINTER_CLAIM.test(h.claim || '')) pointerIds.push(id)
+      if (!h?.exists || h.full_text) continue
+      const claim = h.claim || ''
+      if (POINTER_CLAIM.test(claim)) { pointerIds.push(id); continue }
+      // "X 가사 전문 — 한 줄 요약" names a whole text without "다음과 같다": a claim that says it is a full text
+      // and is far shorter than its multi-line quote holds no text of its own (0.12.9: ~60 such cards on a real mine)
+      if (!FULLTEXT_WORD.test(claim)) continue
+      const c = model.card(id)
+      const q = c.evidence?.ok ? (c.evidence.doc.evidence.find(e => e.role === 'primary')?.quote ?? '') : ''
+      if (q.split('\n').filter(l => /\S/.test(l)).length >= 5 && claim.length * 3 < q.length) pointerIds.push(id)
     }
     if (pointerIds.length) warn('TRUTH-POINTER-NOT-FULLTEXT', U(`${pointerIds.length} fact(s) whose claim names a text and defers to its quote but are not full_text artifacts (${pointerIds.slice(0, 20).join(' ')}${pointerIds.length > 20 ? ' …' : ''}) — the text sits only in the evidence, so 'truth content' refuses it; adopting each as full_text (or rewriting its claim to the fact it states) is map's work`))
     if (legacyN > 0) warn('EVIDENCE-LEGACY-UNQUOTED', U(`${legacyN} evidence entr${legacyN === 1 ? 'y is' : 'ies are'} a v3 corroboration id with no quote (${legacyIds.slice(0, 20).join(' ')}${legacyIds.length > 20 ? ' …' : ''}) — kept as the record it is, never counted as live support; quoting it is map's work`))
@@ -994,7 +1016,7 @@ export function cmdValidate (m, out, json = false, consecOk = '') {
     const covPath = join(m.truths, 'coverage.md')
     // Presence and readability are different states. A directory (or any unreadable object)
     // wearing the register's name is unknown evidence, not an absent optional register.
-    if (existsAt(covPath)) validateCoverage(m, { prob }, covPath, mids, truthPaths)
+    if (existsAt(covPath)) validateCoverage(m, { prob, warn }, covPath, mids, truthPaths)
   }
 
   // --- each document ---

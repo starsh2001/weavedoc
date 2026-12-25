@@ -515,7 +515,7 @@ export function searchSources (m, query, opts = {}, hooks = {}) {
   const k = opts.k ?? 8
   return stable(m, m => {
     const model = openModel(m)
-    const units = []
+    const units = []; const heads = []
     for (const id of model.truthIds()) {
       const c = model.card(id)
       if (!c.exists || !c.evidence.ok) continue
@@ -524,11 +524,20 @@ export function searchSources (m, query, opts = {}, hooks = {}) {
     for (const mid of [...new Set(materialIds(m))]) {
       const mat = model.material(mid)
       if (!mat.exists || !mat.readable) continue
-      const startLine = mat.latin1.slice(0, mat.latin1.length - mat.body.length).split('\n').length
+      const head = mat.latin1.slice(0, mat.latin1.length - mat.body.length)
+      const startLine = head.split('\n').length
+      // the material's own head — what it is and where it came from (title, original path, topics). An image's
+      // body describes the picture and names no one; its subject is only here (0.12.9: a person's reference
+      // picture was unfindable by the person's name, while a plain file search finds it by its path). Heads are
+      // ranked among heads — a few against a hundred thousand body lines, they never surfaced — like a file list.
+      const said = Buffer.from(head, 'latin1').toString('utf8').split('\n').filter(l => /^(title|source_path|topics):/.test(l)).join(' · ')
+      if (said) heads.push({ kind: 'material-head', material: mid, line: 1, retracted: mat.status === 'retracted', text: said })
       Buffer.from(mat.body, 'latin1').toString('utf8').split('\n').forEach((l, i) => { if (/\S/.test(l)) units.push({ kind: 'material-line', material: mid, line: startLine + i, retracted: mat.status === 'retracted', text: l }) })
     }
-    const hits = lexicalRank(units.map(u => fold(u.text)), query, k).map(i => ({ ...units[i], text: short(units[i].text, 300), label: 'cleanup lead — not a current fact' }))
-    const packet = { protocol: PROTOCOL, command: 'sources', ok: true, audit: true, query, hits, counts: { units: units.length, hits: hits.length }, note: 'an AUDIT search of evidence quotes and material lines. A value found only here is not an answer: map re-atomizes or rules it. Not found here is not proof the sources lack it.' }
+    const lead = u => ({ ...u, text: short(u.text, 300), label: 'cleanup lead — not a current fact' })
+    const hits = lexicalRank(units.map(u => fold(u.text)), query, k).map(i => lead(units[i]))
+    const materials = lexicalRank(heads.map(u => fold(u.text)), query, Math.min(k, 5)).map(i => lead(heads[i]))
+    const packet = { protocol: PROTOCOL, command: 'sources', ok: true, audit: true, query, materials, hits, counts: { units: units.length, heads: heads.length, hits: hits.length, materials: materials.length }, note: 'an AUDIT search of evidence quotes and material lines. A value found only here is not an answer: map re-atomizes or rules it. Not found here is not proof the sources lack it.' }
     return { model, finish: (fp, attempt) => { packet.fingerprint = fp; packet.retried = attempt; return packet } }
   }, hooks, 'sources')
 }
@@ -725,7 +734,11 @@ export function correctionsReview (m, mid) {
       const reach = all.filter(r => r.verdict !== 'outside')
       if (!reach.length) continue
       const c = model.card(t)
-      facts.push({ id: t, claim: c.claim, unit: c.unit, entries: reach.map(r => ({ id: r.entry.id, role: r.entry.role, material: r.entry.material, location: r.entry.location, anchor: r.entry.anchor, quote: r.entry.quote, verdict: r.verdict })) })
+      // one row per entry: a material correcting two sections an entry sits in reaches it twice, and the
+      // skeleton listed `entries: ["e1","e1"]` (0.12.9) — an entry is unreviewed if any reach of it is
+      const byEntry = new Map()
+      for (const r of reach) { const k = r.entry.id; const had = byEntry.get(k); if (!had || (had.verdict !== 'unreviewed' && r.verdict === 'unreviewed')) byEntry.set(k, r) }
+      facts.push({ id: t, claim: c.claim, unit: c.unit, entries: [...byEntry.values()].map(r => ({ id: r.entry.id, role: r.entry.role, material: r.entry.material, location: r.entry.location, anchor: r.entry.anchor, quote: r.entry.quote, verdict: r.verdict })) })
     }
     const open = facts.filter(f => f.entries.some(e => e.verdict === 'unreviewed'))
     // The key names THIS batch: the material at its revision AND the facts at the bytes reviewed. A second
@@ -790,6 +803,9 @@ export function worklistStatus (m) {
   for (const t of model.truthIds()) { const c = model.card(t); if (c.exists && c.evidence.ok) for (const e of c.evidence.doc.evidence) groundedOn.add(e.material) }
   const judge = (kind, x) => {
     const id = idOf(x)
+    // a heuristic item names a card; once that card is gone (deleted, replaced) there is nothing left to
+    // clean — it closes without a decision line (0.12.9: deleted cards were counted open run after run)
+    if (HEURISTIC_KINDS.includes(kind) && typeof id === 'string' && /^t[0-9]+$/.test(id) && !model.card(id).exists) return 'done'
     if (HEURISTIC_KINDS.includes(kind)) { if (clDamaged) return 'unknown'; const w = decided.get(`${kind} ${id}`); return w && w !== 'open' ? 'decided' : 'open' }
     if (kind === 'currency_review') return pendingIds === null ? 'unknown' : pendingIds.has(id) ? 'open' : 'done'
     if (kind === 'fragments_uncarded') { const mt = model.material(id); return mt.exists && mt.status !== 'retracted' && !groundedOn.has(id) ? 'open' : 'done' }

@@ -516,10 +516,22 @@ export function cmdStatusOpen (m, out) {
     } else warns.push('warning: gaps.md exists but cannot be read — its entries are missing from this listing')
   }
 
+  // Facts that cannot answer now for a reason no person rules on — grounding owed a look (a material's
+  // revision moved under its quote, a correction nobody reviewed) or a write in flight. Not waiting on
+  // the user, but never "nothing is waiting" while they sit there: a run that fixed twelve materials'
+  // conversions left twenty facts unusable and this listing said nothing (0.12.9).
+  let blocked = null
+  if (isV4(m)) {
+    const lv = listCurrent(m, { authority: mineAuthority(m), pageSize: 1 })
+    if (lv.ok) blocked = { uncurated: lv.summary.uncurated, blocked: lv.summary.blocked, inflight: lv.summary.inflight }
+  }
+  const stuck = blocked ? blocked.uncurated + blocked.blocked + blocked.inflight : 0
   for (const w of warns) out(w)
+  if (stuck > 0) out(`not usable now (map's work, not yours): ${blocked.uncurated} fact(s) uncurated (a material's revision moved under the quote, or a correction is unreviewed) · ${blocked.blocked} blocked · ${blocked.inflight} in flight — 'weavedoc validate' names them; map rebinds them ('truth corrections <mNNN>', or a rebind per material)`)
   const total = conflicts.length + questions.length + qUnknown.length + hqO.length + hqU.length + viol.length + gaps.length
   if (total === 0) {
-    if (warns.length === 0) out('nothing is waiting on you — no open conflicts, open questions, human-queue entries, fidelity violations, or open gaps.')
+    if (warns.length === 0 && stuck === 0) out('nothing is waiting on you — no open conflicts, open questions, human-queue entries, fidelity violations, or open gaps.')
+    else if (warns.length === 0) out('nothing is waiting on you — no open conflicts, open questions, human-queue entries, fidelity violations, or open gaps; the facts above are not usable until map rebinds them.')
     return 0
   }
   if (conflicts.length > 0) {

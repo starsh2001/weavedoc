@@ -134,6 +134,10 @@ const tree = root => {
   check(src.rc === 0 && src.j.audit === true && src.j.hits.some(h => h.kind === 'material-line' && h.material === 'm001' && h.text.includes('3년') && /cleanup lead/.test(h.label)), 'search --sources finds it as a cleanup lead, labelled', src.j)
   const src2 = wdj(root, 'search', '--sources', '--json', '설치')
   check(src2.j.hits.some(h => h.kind === 'evidence-quote' && h.text.includes('설치')), 'and the evidence-only value as an evidence-quote lead', src2.j)
+  // a material known only by its head — an image whose body describes the picture and names no one (0.12.9)
+  const root2 = await makeMine({ extraMats: { m002: ['# 이미지 1장\n\n흰 배경 앞에 한 명이 선 전신 그림이다.\n', { title: '소은 기준 전신 그림', source_path: 'output/sheets/soeun/01-front.png', format: 'image' }] } })
+  const hd = wdj(root2, 'search', '--sources', '--json', '소은 기준 그림')
+  check(hd.rc === 0 && hd.j.materials.some(h => h.kind === 'material-head' && h.material === 'm002' && /cleanup lead/.test(h.label)) && !hd.j.hits.some(h => h.material === 'm002' && h.kind === 'material-line' && h.text.includes('소은')), 'a material whose subject is only in its head (title, original path) is found as a material, not lost among body lines', hd.j)
   check(wd(root, 'search', '--open', 'm001:L5').rc === 2 && wd(root, 'search', '--audit', '보증').rc === 2, 'the protocol-1 fragment paths refuse on schema 4')
 }
 
@@ -196,6 +200,20 @@ const tree = root => {
   const pt = newCard(root, '점검 약관 전문은 다음과 같다', ART, ['약관'], { full_text: true })
   const vw = wdj(root, 'validate', '--json').j.warnings.filter(w => w.code === 'TRUTH-POINTER-NOT-FULLTEXT')
   check(vw.length === 1 && vw[0].message.includes(p) && !vw[0].message.includes(pt) && !vw[0].message.includes(` ${o} `) && !vw[0].message.includes(`(${t}`), 'validate names the pointer fact that is no artifact — not the artifact with the same claim shape, not an ordinary card', vw)
+  // "X 가사 전문 — 요약": names a whole text without "다음과 같다", far shorter than its multi-line quote (0.12.9)
+  const LYR = '첫 줄 가사는 정류장을 지나쳐 걷는 저녁의 이야기\n둘째 줄 가사는 은행잎이 덮은 길을 세어 보는 마음\n셋째 줄 가사는 신호를 기다리며 가로수를 세는 손끝\n넷째 줄 가사는 매일 지나던 길에서 멈추게 되는 발걸음\n다섯째 줄 가사는 집까지 십오 분 거리를 늘리는 핑계\n여섯째 줄 가사는 아직도 걷는 중이라는 고백'
+  const root3 = await makeMine({ extraMats: { m002: [`# 가사\n\n${LYR}\n`] } })
+  const sum = newCard(root3, '시험곡 가사 전문 — 여섯 줄', LYR, ['가사'], {}, 'm002')
+  const said = newCard(root3, '시험곡 가사 전문은 정류장을 지나쳐 걷는 저녁, 은행잎이 덮은 길을 세어 보는 마음, 신호를 기다리며 가로수를 세는 손끝, 매일 지나던 길에서 멈추게 되는 발걸음, 집까지 십오 분 거리를 늘리는 핑계, 아직도 걷는 중이라는 고백을 차례로 말한다', LYR, ['가사'], {}, 'm002')
+  const vw3 = wdj(root3, 'validate', '--json').j.warnings.filter(w => w.code === 'TRUTH-POINTER-NOT-FULLTEXT')
+  check(vw3.length === 1 && vw3[0].message.includes(sum) && !vw3[0].message.includes(said), 'a "전문 — 요약" claim far shorter than its multi-line quote is a pointer; a claim that carries its own words is not', vw3)
+  // coverage naming a card deleted through truth apply is an old record, not a dangling id (0.12.9)
+  writeFileSync(join(root3, 'truths', 'coverage.md'), `# coverage\n\n## m001 자료 m001\n- 본문 → ${sum} · ${said}\n## m002 자료 m002\n- 가사 → ${sum}\n- 오타 → t999\n`)
+  const unit = wdj(root3, 'truth', 'evidence', said, '--json').j.unit
+  const del = apply(root3, { key: 'test:delete-said', reason: '시험 삭제', ops: [{ op: 'delete', truth: said, expect: unit, replaced_by: sum }] })
+  const vd = wdj(root3, 'validate', '--json').j
+  const dw = vd.warnings.filter(w => w.code === 'COVERAGE-DELETED-REF'); const dp = vd.diagnostics.filter(d => d.code === 'COVERAGE-DANGLING')
+  check(del.rc === 0 && dw.length === 1 && dw[0].message.includes(said) && dp.length === 1 && dp[0].message.includes('t999') && !dp[0].message.includes(said), 'a deleted card still named in coverage is one warning; an id no card and no history knows stays a problem', { del: del.out, dw, dp })
   setConflicts(root, [{ id: 'c001', targets: [t], candidates: [{ claim: '다른 판', source: 'm001' }], created: '2026-11-17' }])
   const ne = wdj(root, 'truth', 'content', t, '--json')
   check(ne.rc === 1 && ne.j.error === 'not-eligible', 'a contested artifact is not opened as current', ne.j)

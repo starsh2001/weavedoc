@@ -128,6 +128,7 @@ function cmdSearch4 (m, out, args) {
     if (json) { out(JSON.stringify(p)); return p.ok ? 0 : 1 }
     if (!p.ok) { out(`search --sources: ${p.message}`); return 1 }
     out(`search --sources '${query}' — AUDIT: evidence quotes and material lines (cleanup leads, never answers) · snapshot ${p.fingerprint}`)
+    if (p.materials.length) { out('  materials (by title, original path, topics):'); for (const h of p.materials) out(`    ${h.material}${h.retracted ? ' (retracted)' : ''}: ${h.text}`) }
     for (const h of p.hits) out(h.kind === 'evidence-quote' ? `  ${h.truth} ${h.entry} (${h.role}, ${h.material}): ${h.text}` : `  ${h.material}:L${h.line}${h.retracted ? ' (retracted)' : ''}: ${h.text}`)
     out(p.hits.length ? '— a value found only here is not a current fact: map re-atomizes it or rules on it' : '— nothing found in the sources; that is not proof they lack it')
     return 0

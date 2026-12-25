@@ -293,6 +293,10 @@ const L14 = '배송은 영업일 기준 14일 이내다.'; const L7 = '배송은
   check(state()?.open === 0, 'R12: a real decision closes it')
   appendFileSync(cl, `- v4-cleanup attribution_or_history_claims t001: left open — 다시 보니 애매하다\n`)
   check(state()?.open === 1, 'R12: the latest line for the item wins')
+  // 0.12.9: an item whose card is gone (deleted or replaced) has nothing left to clean — closed with no line
+  writeFileSync(join(root, '.weavedoc-state', 'migration-v4-worklist.json'), JSON.stringify({ version: 1, created: today, from_schema: 3, to_schema: 4, counts: {}, items: { attribution_or_history_claims: ['t001', 't999'] }, notes: [] }, null, 2) + '\n')
+  const gone = state()
+  check(gone?.total === 2 && gone?.open === 1 && gone.open_ids.join() === 't001', 'R12: a heuristic item naming a card that no longer exists closes; the live one stays open', gone)
 }
 
 // ---- R13. a recorded key is never reused for a new change ------------------------------------------------------------

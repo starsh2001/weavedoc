@@ -653,7 +653,8 @@ Every problem and warning the checker emits carries a **stable code**. The code 
 | `COMP-NO-REGISTER` | completeness `required` but no `gaps.md` — the warranty never ran |
 | `COMP-OPEN-GAPS` | completeness `required` and open gaps sit next to a consecrated output |
 | `CONSEC-INTERRUPTED` | an in-flight consecration artifact (`.consecrate.inflight` / `.final.bak`) exists |
-| `COVERAGE-DANGLING` | coverage manifest mentions an id that no longer exists |
+| `COVERAGE-DANGLING` | coverage manifest mentions an id that no truth file and no history knows |
+| `COVERAGE-DELETED-REF` | *(warning)* coverage manifest still names a card deleted through truth apply (its history stands) — point the line at the card that replaced it, or mark it skipped, at the next map of that material (0.12.9) |
 | `COVERAGE-LEGACY` | `## legacy` exemption section is malformed |
 | `COVERAGE-MALFORMED` | `truths/coverage.md` exists but is unreadable or ends inside an open comment/code fence |
 | `COVERAGE-MODE` | a coverage `## m<id>` section carries an unknown `- mode:` word or more than one mode line |
@@ -740,7 +741,7 @@ Every problem and warning the checker emits carries a **stable code**. The code 
 | `TRUTH-ID-MISMATCH` | `id:` disagrees with the filename |
 | `TRUTH-ID-NONCANON` | filename is not the canonical zero-padded id |
 | `TRUTH-NO-FM` | file in `truths/` has no frontmatter — not read as a truth at all |
-| `TRUTH-POINTER-NOT-FULLTEXT` | *(warning)* schema 4: a claim names a text and defers to its quote ("…의 가사 전문은 다음과 같다") but the card is no `full_text` artifact — the text sits only in the evidence and `truth content` refuses it; adopting it as `full_text` (or rewriting the claim to the fact it states) is map's work (0.12.8) |
+| `TRUTH-POINTER-NOT-FULLTEXT` | *(warning)* schema 4: a claim names a text and defers to its quote ("…의 가사 전문은 다음과 같다", or "X 가사 전문 — 한 줄 요약" far shorter than its multi-line quote) but the card is no `full_text` artifact — the text sits only in the evidence and `truth content` refuses it; adopting it as `full_text` (or rewriting the claim to the fact it states) is map's work (0.12.8) |
 | `TRUTH-REF-DANGLING` | a truth reference field names an id that does not exist |
 | `TRUTH-SOURCE-DANGLING` | `source` names a material that does not exist |
 | `TRUTH-V2-FIELD` | a truth card carries a schema-2 state field (`status`/`conflict_with`/`resolution`/`superseded`) |

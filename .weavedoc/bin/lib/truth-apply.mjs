@@ -63,7 +63,7 @@ export const payloadOf = (change, internal = {}) => sha(Buffer.from(canon({ reas
 const q = s => `"${s}"`
 const listText = v => `[${v.join(', ')}]`
 export function serializeCard (id, c) {
-  const lines = ['---', `id: ${id}`, `claim: ${q(c.claim)}`, `source: ${c.source}`, `tags: ${listText(c.tags)}`]
+  const lines = ['---', `id: ${id}`, c.claimLine ?? `claim: ${q(c.claim)}`, `source: ${c.source}`, `tags: ${listText(c.tags)}`]
   if (c.provenance !== undefined) lines.push(`provenance: ${c.provenance}`)
   if (c.as_of !== undefined) lines.push(`as_of: ${q(c.as_of)}`)
   if (c.derived_from !== undefined) lines.push(`derived_from: ${listText(c.derived_from)}`)
@@ -181,7 +181,10 @@ export function planChange (m, change, internal = {}) {
       if (!isObj(op.card)) return bad(`${at}: put needs card {claim, tags, …}`)
       for (const k of Object.keys(op.card)) if (!CARD_KEYS.includes(k)) return bad(`${at}: unknown card key '${k}' — a schema-4 card holds ${CARD_KEYS.join(', ')} (its source is the primary evidence material)`)
       const cd = op.card
-      if (!oneLine(cd.claim) || cd.claim.includes('"')) return bad(`${at}: claim is one sentence on one line (no double quote)`)
+      // a put that keeps the claim as it stands (an evidence-only change) keeps its line as written: a v3 claim
+      // holding a double quote was refused here though nothing about it changed (0.12.9)
+      const keepsClaim = c.exists && cd.claim === c.claim
+      if (!oneLine(cd.claim) || (cd.claim.includes('"') && !keepsClaim)) return bad(`${at}: claim is one sentence on one line (no double quote)`)
       if (!Array.isArray(cd.tags) || cd.tags.length === 0 || !cd.tags.every(t => oneLine(t) && !/[,[\]]/.test(t))) return bad(`${at}: tags is a non-empty list of words`)
       const provs = (m.sch.get('truth.fm.enum.provenance') || 'stated|adopted|derived').split('|')
       if (cd.provenance !== undefined && !provs.includes(cd.provenance)) return bad(`${at}: provenance is one of ${provs.join('|')}`)
@@ -218,7 +221,8 @@ export function planChange (m, change, internal = {}) {
       const pe = parseEvidence(serializeEvidence(doc), id)
       if (!pe.ok) return bad(`${at}: the evidence would not parse: ${pe.diagnostics.map(d => d.detail).join(' · ')}`)
       afterEv = Buffer.from(serializeEvidence(doc), 'utf8')
-      afterCard = serializeCard(id, { ...cd, source: prim[0].material })
+      const claimLine = keepsClaim && cd.claim.includes('"') ? c.buf.toString('utf8').split('\n').find(l => /^claim[ \t]*:/.test(l))?.replace(/\r$/, '') : undefined
+      afterCard = serializeCard(id, { ...cd, source: prim[0].material, ...(claimLine ? { claimLine } : {}) })
       const st = cardStructure(afterCard, id, m.sch)
       if (st.length) return bad(`${at}: the card it would write is not sound (${st.map(d => d.code).join(', ')}) — nothing written`)
       rec = { op: 'put' }
